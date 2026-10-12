@@ -5,11 +5,13 @@
 set -e
 cd "$(dirname "$0")"
 
-# 安装系统依赖 (首次)
-if ! command -v clang &>/dev/null; then
-  echo "安装编译依赖..."
+# 安装系统依赖 (首次, 需要 sudo)
+if ! command -v clang &>/dev/null || ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+  echo "安装编译依赖 (需要 sudo)..."
   sudo apt-get update -qq && sudo apt-get install -y -qq \
-    build-essential clang libclang-dev cmake pkg-config libssl-dev
+    build-essential clang libclang-dev cmake pkg-config libssl-dev \
+    libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev \
+    libayatana-appindicator3-dev
 fi
 
 # 安装 Rust (首次)
@@ -40,7 +42,7 @@ case $MODE in
   build)
     echo "构建 Release..."
     npm run tauri build
-    echo "产物: src-tauri/target/release/subpilot"
+    echo "产物: src-tauri/target/release/subpilot (deb 在 target/release/bundle/deb)"
     ;;
   *)
     echo "用法: $0 [dev|build]"

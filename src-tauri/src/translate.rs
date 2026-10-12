@@ -1,16 +1,25 @@
 // LLM 翻译引擎 (llama-cpp-2 封装)
-// 带前文上下文批量翻译, 保证人名/术语前后一致
+// 带前文上下文批量翻译, 保证人名/术语前后一致; 健壮解析模型输出
 
+use crate::paths;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
+use llama_cpp_2::llama_batch::LlamaBatch;
+use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::token::LlamaToken;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 pub struct TranslateEngine {
+    backend: LlamaBackend, // llama.cpp 需要全局初始化
     model: LlamaModel,
-    _backend: LlamaBackend, // llama.cpp 需要全局初始化
+    n_ctx: u32,
 }
 
-/// 单条翻译结果
+/// 单条翻译结果 (id 为批次内 1-based 序号)
 #[derive(Debug, Clone)]
 pub struct TranslationResult {
     pub id: usize,
@@ -25,40 +34,28 @@ impl TranslateEngine {
         }
 
         let backend = LlamaBackend::init().map_err(|e| format!("llama 初始化失败: {:?}", e))?;
-        let model = LlamaModel::load_from_file(
-            model_path,
-            LlamaContextParams::default()
-                .with_n_ctx(4096)
-                .with_n_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)),
-        )
-        .map_err(|e| format!("模型加载失败: {:?}", e))?;
+        let model = LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default())
+            .map_err(|e| format!("模型加载失败: {:?}", e))?;
 
-        Ok(Self { model, _backend: backend })
+        Ok(Self {
+            backend,
+            model,
+            n_ctx: 4096,
+        })
     }
 
     /// 找模型文件
-    pub fn find_model() -> std::path::PathBuf {
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for base in [dir.to_path_buf(), dir.parent().map(|p| p.to_path_buf()).unwrap_or_default()] {
-                    let p = base.join("models/qwen3-4b-q4km.gguf");
-                    if p.exists() {
-                        return p;
-                    }
-                }
-            }
-        }
-        std::path::PathBuf::from("models/qwen3-4b-q4km.gguf")
+    pub fn find_model() -> Option<PathBuf> {
+        paths::find_model(&["qwen3-4b-q4km.gguf", "qwen3.5-4b-abliterated.q4km.gguf"])
     }
 
     /// 批量翻译字幕 (带前文上下文)
     pub fn translate_batch(
         &self,
-        entries: &[(usize, String)],  // (序号, 原文)
-        context_prev: &[String],       // 前几条译文
+        entries: &[(u64, String)], // (uid, 原文)
+        context_prev: &[String],   // 前几条译文
         target: &str,
     ) -> Result<Vec<TranslationResult>, String> {
-        // 构造 prompt (与 Python 版一致)
         let ctx_text = if context_prev.is_empty() {
             "(无)".to_string()
         } else {
@@ -71,141 +68,169 @@ impl TranslateEngine {
 
         let lines = entries
             .iter()
-            .map(|(i, t)| format!("{}. {}", i + 1, t))
+            .enumerate()
+            .map(|(i, (_, t))| format!("{}. {}", i + 1, t))
             .collect::<Vec<_>>()
             .join("\n");
 
         let system = format!(
-            "你是专业影视字幕翻译引擎。把用户给出的字幕行忠实翻译成{}。\
-             保留原文语气/粗口/俚语, 不净化不说教。\
-             只输出 JSON 数组, 每项 {{\"id\": 序号, \"zh\": \"译文\"}}。\n\
-             前文参考:\n{}",
+            "你是专业的影视字幕翻译引擎。把用户给出的字幕行忠实翻译成{}: \
+             保留原文的语气/粗口/俚语, 不回避不净化不添加说教, 专有名词与前文保持一致。\
+             只输出 JSON 数组, 每项 {{\"id\": 序号, \"zh\": \"译文\"}}, 不要输出其他内容。\n\
+             前文参考译文:\n{}",
             target, ctx_text
         );
 
-        // 构造 chat 消息
-        let messages = vec![
-            ("system".to_string(), system),
-            ("user".to_string(), lines),
-        ];
+        // ChatML (Qwen 系列)
+        let prompt = format!(
+            "<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n",
+            system, lines
+        );
 
-        // 应用 chat template
-        let chat_str = self.apply_chat_template(&messages)?;
-
-        // 推理
-        let output = self.generate(&chat_str, 1200)?;
-
-        // 解析 JSON
+        let output = self.generate(&prompt, 1200)?;
         self.parse_json(&output, entries.len())
     }
 
-    /// 应用模型的 chat template
-    fn apply_chat_template(&self, messages: &[(String, String)]) -> Result<String, String> {
-        // Qwen 模型使用 ChatML 格式
-        let mut prompt = String::new();
-        for (role, content) in messages {
-            prompt.push_str(&format!("<|im_start|>{}\n{}<|im_end|>\n", role, content));
-        }
-        prompt.push_str("<|im_start|>assistant\n");
-        Ok(prompt)
-    }
-
-    /// LLM 推理 (简单贪心解码)
+    /// LLM 推理 (贪心解码; 每批新建 context, 无状态)
     fn generate(&self, prompt: &str, max_tokens: u32) -> Result<String, String> {
-        use llama_cpp_2::context::LlamaContext;
-        use llama_cpp_2::token::LlamaToken;
-
+        let ctx_params =
+            LlamaContextParams::default().with_n_ctx(NonZeroU32::new(self.n_ctx));
         let mut ctx = self
             .model
-            .new_context(LlamaContextParams::default())
+            .new_context(&self.backend, ctx_params)
             .map_err(|e| format!("创建上下文失败: {:?}", e))?;
 
-        // tokenize
-        let tokens = self
-            .model
-            .str_to_token(prompt, false)
-            .map_err(|e| format!("分词失败: {:?}", e))?;
-
+        let vocab = self.model.vocab();
+        // parse_special=true: 把 <|im_start|> 等标记按特殊 token 分词
+        let tokens = vocab.tokenize(prompt.as_bytes(), true, true);
         if tokens.is_empty() {
             return Err("prompt 为空".into());
         }
 
-        // batch decode
+        let eos = vocab.eot();
         let mut output_tokens: Vec<LlamaToken> = Vec::new();
-        let n_ctx = ctx.get_ctx_size() as usize;
-
-        // 逐 token 生成
-        let mut input_tokens: Vec<i32> = tokens.iter().map(|t| t.value as i32).collect();
+        let mut pos: i32 = 0;
+        let mut input: Vec<LlamaToken> = tokens;
 
         for _ in 0..max_tokens {
-            if input_tokens.len() >= n_ctx - 4 {
+            if pos as usize + input.len() + 4 >= self.n_ctx as usize {
                 break;
             }
 
-            // 评估当前 token
-            let batch = llama_cpp_2::llama_batch::LlamaBatch::new(
-                &input_tokens,
-                input_tokens.len() as i32 - 1,
-            );
-            ctx.decode(batch)
+            let n = input.len();
+            let mut batch = LlamaBatch::new(n, 1);
+            for (i, tok) in input.iter().enumerate() {
+                batch
+                    .add(*tok, pos + i as i32, &[0], i + 1 == n)
+                    .map_err(|e| format!("batch 添加失败: {:?}", e))?;
+            }
+            ctx.decode(&mut batch)
                 .map_err(|e| format!("解码失败: {:?}", e))?;
+            pos += n as i32;
+            input.clear();
 
-            // 采样 (贪心: 取概率最大的)
-            let logits = ctx.get_logits_ith(-1)
-                .map_err(|e| format!("获取 logits 失败: {:?}", e))?;
-
-            let best_token = logits
+            // 采样 (贪心: 概率最大)
+            let logits = ctx.get_logits_ith(-1);
+            let best = logits
                 .iter()
                 .enumerate()
                 .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| LlamaToken::new(i as i32))
                 .ok_or("采样失败")?;
 
-            // EOS 检测
-            let eos = self.model.token_eot();
-            if best_token == eos {
+            if best == eos {
                 break;
             }
-
-            output_tokens.push(best_token);
-            input_tokens = vec![best_token.value];
+            output_tokens.push(best);
+            input = vec![best];
         }
 
-        // detokenize
-        let output = self
-            .model
-            .token_to_str(&output_tokens, false)
-            .map_err(|e| format!("反分词失败: {:?}", e))?;
-
-        Ok(output)
+        if output_tokens.is_empty() {
+            return Err("模型无输出".into());
+        }
+        let bytes = vocab.detokenize(&output_tokens, false, false);
+        Ok(String::from_utf8_lossy(&bytes).to_string())
     }
 
-    /// 解析模型返回的 JSON
+    /// 解析模型返回: 兼容 [{"id":1,"zh":".."}] 与 ["译文1","译文2"],
+    /// 可能输出多个数组/夹带说明文字/思考块, 逐个提取合法 JSON 数组
     fn parse_json(&self, raw: &str, expected: usize) -> Result<Vec<TranslationResult>, String> {
-        // 找到 JSON 数组
-        let start = raw.find('[').ok_or("模型未返回 JSON")?;
-        let end = raw.rfind(']').ok_or("JSON 未闭合")?;
-        let json_str = &raw[start..=end];
+        // 剥离思考块 (思考版模型)
+        let raw = match raw.rfind("</think>") {
+            Some(i) => &raw[i + "</think>".len()..],
+            None => raw,
+        };
 
-        let parsed: Vec<serde_json::Value> =
-            serde_json::from_str(json_str).map_err(|e| format!("JSON 解析失败: {}", e))?;
+        let mut items: Vec<Value> = Vec::new();
+        let mut idx = 0usize;
+        while let Some(rel) = raw[idx..].find('[') {
+            let start = idx + rel;
+            // 从最近的 ']' 开始尝试闭合, 失败则向后扩
+            let mut search_from = start;
+            let mut parsed_ok = false;
+            while let Some(rel2) = raw[search_from..].find(']') {
+                let end = search_from + rel2;
+                match serde_json::from_str::<Value>(&raw[start..=end]) {
+                    Ok(Value::Array(arr)) => {
+                        items.extend(arr);
+                        idx = end + 1;
+                        parsed_ok = true;
+                        break;
+                    }
+                    _ => search_from = end + 1,
+                }
+            }
+            if !parsed_ok {
+                idx = start + 1;
+            }
+        }
+
+        if items.is_empty() {
+            return Err(format!("模型未返回JSON: {:.80}", raw.trim()));
+        }
+
+        // 两种条目混合: dict 带 zh → 按 id; 纯字符串 → 按序补缺
+        let mut got: HashMap<usize, String> = HashMap::new();
+        let mut strs: Vec<String> = Vec::new();
+        for it in items {
+            match it {
+                Value::Object(m) => {
+                    if let Some(zh) = m.get("zh").and_then(|v| v.as_str()) {
+                        let id = m.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                        got.insert(id, zh.trim().to_string());
+                    }
+                }
+                Value::String(s) => {
+                    let s = s.trim();
+                    if !s.is_empty() {
+                        // 去掉模型可能带上的 "1." 序号前缀
+                        let s = s.trim_start_matches(|c: char| c.is_ascii_digit());
+                        let s = s.trim_start_matches(['.', '、']).trim();
+                        strs.push(s.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut si = 0usize;
+        for i in 1..=expected {
+            if !got.contains_key(&i) && si < strs.len() {
+                got.insert(i, strs[si].clone());
+                si += 1;
+            }
+        }
 
         let mut results = Vec::new();
-        for item in parsed {
-            if let Some(id) = item.get("id").and_then(|v| v.as_u64()) {
-                if let Some(zh) = item.get("zh").and_then(|v| v.as_str()) {
-                    results.push(TranslationResult {
-                        id: id as usize,
-                        zh: zh.trim().to_string(),
-                    });
+        for i in 1..=expected {
+            if let Some(zh) = got.remove(&i) {
+                if !zh.is_empty() {
+                    results.push(TranslationResult { id: i, zh });
                 }
             }
         }
-
         if results.is_empty() {
             return Err("翻译结果为空".into());
         }
-
         Ok(results)
     }
 }

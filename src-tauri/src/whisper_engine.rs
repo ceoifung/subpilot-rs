@@ -1,11 +1,12 @@
 // Whisper 语音识别引擎 (whisper-rs 封装)
+// 分块识别: 每块独立调用 whisper, 时间轴加上块偏移; 块间响应 seek 重启
 
-use std::path::{Path, PathBuf};
+use crate::paths;
+use std::path::PathBuf;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 pub struct WhisperEngine {
     context: WhisperContext,
-    model_path: PathBuf,
 }
 
 /// 单条识别结果 (带时间轴)
@@ -19,12 +20,12 @@ pub struct WhisperSegment {
 /// 识别参数
 #[derive(Debug, Clone)]
 pub struct WhisperParams {
-    pub language: Option<String>,  // None = 自动检测
+    pub language: Option<String>, // None = 自动检测
 }
 
 impl WhisperEngine {
     /// 加载 GGML 格式的 whisper 模型
-    pub fn new(model_path: &Path) -> Result<Self, String> {
+    pub fn new(model_path: &std::path::Path) -> Result<Self, String> {
         if !model_path.exists() {
             return Err(format!("模型不存在: {}", model_path.display()));
         }
@@ -34,77 +35,84 @@ impl WhisperEngine {
         )
         .map_err(|e| format!("Whisper 模型加载失败: {:?}", e))?;
 
-        Ok(Self {
-            context,
-            model_path: model_path.to_path_buf(),
-        })
+        Ok(Self { context })
     }
 
-    /// 找模型文件 (models/whisper-turbo/ggml-model.bin 或系统下载)
-    pub fn find_model() -> PathBuf {
-        // exe 目录 → 上级 → 上上级
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for base in [dir.to_path_buf(), dir.parent().map(|p| p.to_path_buf()).unwrap_or_default(), dir.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_default()] {
-                    let p = base.join("models/whisper-turbo/ggml-model.bin");
-                    if p.exists() {
-                        return p;
-                    }
-                }
-            }
-        }
-        PathBuf::from("models/whisper-turbo/ggml-model.bin")
+    /// 找模型文件
+    pub fn find_model() -> Option<PathBuf> {
+        paths::find_model(&[
+            "whisper-turbo/ggml-model.bin",
+            "whisper-large-v3-turbo.bin",
+            "ggml-large-v3-turbo.bin",
+        ])
     }
 
-    /// 识别整段音频 (16kHz mono f32)
-    pub fn transcribe(
+    /// 识别音频的一个片段 [start_sec, end_sec), 返回全局时间轴上的分段
+    pub fn transcribe_clip(
         &self,
-        samples: &[f32],
+        samples: &[f32], // 完整音频 (16kHz mono)
+        start_sec: f64,
+        end_sec: f64,
         params: &WhisperParams,
     ) -> Result<Vec<WhisperSegment>, String> {
-        let mut full_params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        let total = samples.len();
+        let from = ((start_sec * 16000.0) as usize).min(total);
+        let to = ((end_sec * 16000.0) as usize).min(total).max(from);
+        if to == from {
+            return Ok(Vec::new());
+        }
+        let clip = &samples[from..to];
 
+        let mut full_params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get() as i32)
+            .unwrap_or(4);
+        full_params.set_n_threads(threads);
         if let Some(lang) = &params.language {
-            full_params.set_language(Some(lang));
+            full_params.set_language(Some(lang.as_str()));
         }
         full_params.set_print_progress(false);
         full_params.set_print_special(false);
         full_params.set_print_realtime(false);
         full_params.set_print_timestamps(false);
-        // VAD 过滤静音段
-        full_params.set_no_speech_thold(0.6);
+        // 静音/幻觉抑制
         full_params.set_suppress_blank(true);
+        full_params.set_no_speech_thold(0.6);
+        // 每块独立上下文 (等价 Python 版 condition_on_previous_text=False)
+        full_params.set_no_context(true);
 
-        // 转换为 whisper 需要的 i16 → f32
         let mut state = self
             .context
             .create_state()
             .map_err(|e| format!("创建 whisper state 失败: {:?}", e))?;
 
         state
-            .full(full_params, samples)
+            .full(full_params, clip)
             .map_err(|e| format!("Whisper 推理失败: {:?}", e))?;
 
-        let segment_count = state
-            .full_n_segments()
-            .map_err(|e| format!("获取段数失败: {:?}", e))?;
+        let segment_count = state.full_n_segments();
 
         let mut segments = Vec::new();
         for i in 0..segment_count {
-            let text = state
-                .full_get_segment_text(i)
+            let Some(seg) = state.get_segment(i) else {
+                continue;
+            };
+            // 无语音段过滤 (音乐/静音产生的幻觉)
+            if seg.no_speech_probability() > 0.75 {
+                continue;
+            }
+            let text = seg
+                .to_str_lossy()
                 .map_err(|e| format!("获取文本失败: {:?}", e))?
                 .trim()
                 .to_string();
 
-            let (t0, t1) = state
-                .full_get_segment_t0_t1(i)
-                .map_err(|e| format!("获取时间轴失败: {:?}", e))?;
+            let (t0, t1) = (seg.start_timestamp(), seg.end_timestamp());
 
             if !text.is_empty() {
                 segments.push(WhisperSegment {
-                    start: t0 as f64 / 100.0,  // whisper 时间单位: 百分之一秒
-                    end: t1 as f64 / 100.0,
+                    start: start_sec + t0 as f64 / 100.0, // whisper 时间单位: 百分之一秒
+                    end: (start_sec + t1 as f64 / 100.0).min(end_sec),
                     text,
                 });
             }
