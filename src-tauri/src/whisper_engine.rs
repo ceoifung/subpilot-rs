@@ -64,8 +64,9 @@ impl WhisperEngine {
         let clip = &samples[from..to];
 
         let mut full_params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        // 给 UI/视频解码/翻译线程留出余量, 避免识别把整机打满导致界面卡顿
         let threads = std::thread::available_parallelism()
-            .map(|n| n.get() as i32)
+            .map(|n| n.get().saturating_sub(8).clamp(4, 20) as i32)
             .unwrap_or(4);
         full_params.set_n_threads(threads);
         if let Some(lang) = &params.language {

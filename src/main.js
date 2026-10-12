@@ -40,11 +40,13 @@ getCurrentWebview().onDragDropEvent(event => {
 
 // ===== 加载视频 =====
 async function loadVideo(path) {
+  video.dataset.path = path;
   video.src = convertFileSrc(path);
-  video.play();
+  video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
   $('videoArea').classList.add('has-video');
   $('btnPlay').textContent = '⏸';
   statusText.textContent = '模型加载中...';
+  addToPlaylist(path);
 
   // 调用 Rust 后端启动字幕引擎 (已有 SRT 缓存则秒出)
   const lang = $('langSelect').value || null;
@@ -60,6 +62,11 @@ async function loadVideo(path) {
     statusText.textContent = `⚠ ${e}`;
   }
 }
+
+// 视频加载失败提示 (缺解码器/文件不存在)
+video.addEventListener('error', () => {
+  statusText.textContent = '⚠ 视频加载失败: 可能缺少解码器或文件不可访问';
+});
 
 // ===== 播放控制 =====
 $('btnPlay').addEventListener('click', () => {
@@ -214,9 +221,11 @@ function refreshBatchButtons() {
   }
 }
 
-// ===== 字幕更新 =====
+// ===== 字幕更新 (防 invoke 风暴: 上一帧未返回则跳过) =====
+let subBusy = false;
 async function updateSubtitle() {
-  if (!video.src) return;
+  if (!video.src || subBusy) return;
+  subBusy = true;
   const t = video.currentTime - subDelay;
   try {
     const sub = await invoke('get_subtitle_at', { timeSec: t });
@@ -233,6 +242,8 @@ async function updateSubtitle() {
     }
   } catch (e) {
     // Rust 后端未就绪时静默
+  } finally {
+    subBusy = false;
   }
 }
 
@@ -291,6 +302,56 @@ document.addEventListener('keydown', e => {
   else if (e.code === 'ArrowUp') { video.volume = Math.min(1, video.volume + 0.1); $('volBar').value = video.volume * 100; }
   else if (e.code === 'ArrowDown') { video.volume = Math.max(0, video.volume - 0.1); $('volBar').value = video.volume * 100; }
 });
+
+// ===== 播放列表 (右侧隐藏面板, localStorage 持久化) =====
+const playlistPanel = $('playlistPanel');
+
+function loadPlaylist() {
+  try { return JSON.parse(localStorage.getItem('subpilot_playlist') || '[]'); }
+  catch { return []; }
+}
+function savePlaylist(l) { localStorage.setItem('subpilot_playlist', JSON.stringify(l)); }
+
+function addToPlaylist(path) {
+  let l = loadPlaylist().filter(e => e.path !== path);
+  l.unshift({ path, name: path.split(/[\\/]/).pop(), ts: Date.now() });
+  savePlaylist(l.slice(0, 50));
+  renderPlaylist();
+}
+
+function removeFromPlaylist(path) {
+  savePlaylist(loadPlaylist().filter(e => e.path !== path));
+  renderPlaylist();
+}
+
+function renderPlaylist() {
+  const l = loadPlaylist();
+  $('plCount').textContent = l.length ? `${l.length}` : '';
+  const el = $('plList');
+  el.innerHTML = '';
+  if (!l.length) {
+    el.innerHTML = '<div class="pl-empty">暂无播放记录<br/>打开或拖入视频后自动添加</div>';
+    return;
+  }
+  for (const e of l) {
+    const div = document.createElement('div');
+    div.className = 'pl-item' + (video.dataset.path === e.path ? ' active' : '');
+    div.innerHTML = `<span class="name" title="${esc(e.path)}">${esc(e.name)}</span><span class="del" title="删除记录">✕</span>`;
+    div.addEventListener('click', () => loadVideo(e.path));
+    div.querySelector('.del').addEventListener('click', ev => {
+      ev.stopPropagation();
+      removeFromPlaylist(e.path);
+    });
+    el.appendChild(div);
+  }
+}
+
+$('btnPlaylist').addEventListener('click', () => {
+  playlistPanel.classList.toggle('open');
+  renderPlaylist();
+});
+$('plHide').addEventListener('click', () => playlistPanel.classList.remove('open'));
+$('plClear').addEventListener('click', () => { savePlaylist([]); renderPlaylist(); });
 
 // ===== 工具 =====
 function fmtTime(sec) {

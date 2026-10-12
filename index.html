@@ -31,6 +31,7 @@
       <button id="btnOpen" title="打开视频 (Ctrl+O)">📂 打开</button>
       <button id="btnBatch" title="批量导出">📦 批量</button>
       <button id="btnExport" title="导出SRT">💾 导出</button>
+      <button id="btnPlaylist" title="播放列表">📋 列表</button>
     </header>
 
     <!-- 视频区 -->
@@ -65,6 +66,18 @@
       <span id="statusText">就绪 · 拖入视频开始</span>
       <div id="statusProgress" class="status-progress"></div>
     </div>
+
+    <!-- 播放列表 (右侧, 默认隐藏) -->
+    <aside id="playlistPanel" class="playlist-panel">
+      <div class="pl-head">
+        <span>📋 播放列表 <span id="plCount" class="pl-count"></span></span>
+        <span class="pl-actions">
+          <button id="plClear" class="pl-link" title="清空列表">清空</button>
+          <button id="plHide" class="pl-link" title="收起">✕</button>
+        </span>
+      </div>
+      <div id="plList" class="pl-list"></div>
+    </aside>
 
     <!-- 批量导出面板 -->
     <div id="batchOverlay" class="batch-overlay" style="display:none">
