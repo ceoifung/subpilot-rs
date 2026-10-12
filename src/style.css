@@ -1,0 +1,202 @@
+/* SubPilot — 深色桌面风格 (与 Python 版映真/先声统一) */
+:root {
+  --bg: #1e1f22;
+  --bg-panel: #252526;
+  --bg-hover: #2d2d30;
+  --text: #d4d4d4;
+  --text-dim: #9a9aa2;
+  --accent: #0078d4;
+  --accent-hover: #1a86e0;
+  --border: #333;
+  --sub-orig: #e8e8e8;
+  --sub-zh: #ffd866;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  overflow: hidden;
+  user-select: none;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* ===== 顶栏 ===== */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.logo { font-weight: 600; font-size: 15px; }
+
+.topbar select {
+  background: var(--bg-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chk { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-dim); cursor: pointer; }
+.chk input { accent-color: var(--accent); }
+
+.spacer { flex: 1; }
+
+button {
+  background: var(--bg-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+button:hover { background: var(--accent); color: #fff; }
+button:active { background: var(--accent-hover); }
+
+/* ===== 视频区 ===== */
+.video-area {
+  flex: 1;
+  position: relative;
+  background: #000;
+  min-height: 300px;
+  overflow: hidden;
+}
+
+.video-player {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.drop-hint {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: #555;
+  font-size: 18px;
+  pointer-events: none;
+}
+.video-area.has-video .drop-hint { display: none; }
+
+/* ===== 字幕浮层 ===== */
+.subtitle-overlay {
+  position: absolute;
+  bottom: 8%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 84%;
+  text-align: center;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.sub-orig {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sub-orig);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  margin-bottom: 2px;
+}
+
+.sub-zh {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--sub-zh);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+}
+
+/* ===== 控制栏 ===== */
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+}
+
+.ctrl-btn {
+  min-width: 36px;
+  padding: 6px;
+  font-size: 16px;
+  text-align: center;
+}
+
+.seek-bar {
+  flex: 1;
+  height: 4px;
+  -webkit-appearance: none;
+  background: var(--bg-hover);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.seek-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px; height: 12px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+.time-label { font-size: 12px; color: var(--text-dim); min-width: 100px; }
+
+.sync-btn { padding: 3px 8px; font-size: 12px; }
+.sync-label { font-size: 12px; color: var(--sub-zh); min-width: 70px; text-align: center; }
+
+.vol-bar {
+  width: 80px;
+  height: 4px;
+  -webkit-appearance: none;
+  background: var(--bg-hover);
+  border-radius: 2px;
+}
+.vol-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px; height: 10px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+/* ===== 状态栏 ===== */
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.status-progress {
+  flex: 1;
+  height: 3px;
+  background: var(--bg-hover);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.status-progress::after {
+  content: '';
+  display: block;
+  height: 100%;
+  width: var(--progress, 0%);
+  background: var(--accent);
+  transition: width 0.3s;
+}

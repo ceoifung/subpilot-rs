@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nickarora/tauri-v2-docs/main/docs/.vitepress/schema/config.schema.json",
+  "productName": "SubPilot",
+  "version": "0.1.0",
+  "identifier": "com.subpilot.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "SubPilot — 双语字幕播放器",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; media-src 'self' file://*; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"]
+  }
+}
