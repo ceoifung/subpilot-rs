@@ -65,7 +65,8 @@ async function loadVideo(path) {
 
 // 视频加载失败提示 (缺解码器/文件不存在)
 video.addEventListener('error', () => {
-  statusText.textContent = '⚠ 视频加载失败: 可能缺少解码器或文件不可访问';
+  const c = video.error ? video.error.code : '?';
+  statusText.textContent = `⚠ 视频加载失败(code ${c}): 可能缺少解码器或文件不可访问`;
 });
 
 // ===== 播放控制 =====
