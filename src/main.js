@@ -46,6 +46,7 @@ function storageGet(k) {
 function storageSet(k, v) {
   try { localStorage.setItem(k, v); } catch { memStore.set(k, v); }
 }
+void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
 
 // ===== 加载视频 =====
 async function loadVideo(path) {
@@ -95,12 +96,24 @@ $('btnPlay').addEventListener('click', () => {
 $('btnBack').addEventListener('click', () => { video.currentTime -= 10; });
 $('btnFwd').addEventListener('click', () => { video.currentTime += 10; });
 
-// 进度条
+// 进度条 (拖动中只预览, 松手才真正 seek — 连续 currentTime 风暴会让软解码画面闪烁)
+let seekTimer = null;
+seekBar.addEventListener('pointerdown', () => { seeking = true; });
 seekBar.addEventListener('input', () => {
   const pct = seekBar.value / 1000;
-  if (video.duration) video.currentTime = pct * video.duration;
+  if (video.duration) {
+    timeLabel.textContent = fmtTime(pct * video.duration) + ' / ' + fmtTime(video.duration);
+  }
+  clearTimeout(seekTimer);
+  seekTimer = setTimeout(() => {
+    if (video.duration) video.currentTime = pct * video.duration;
+  }, 200);
 });
 seekBar.addEventListener('change', () => {
+  clearTimeout(seekTimer);
+  const pct = seekBar.value / 1000;
+  if (video.duration) video.currentTime = pct * video.duration;
+  seeking = false;
   // 拖动结束: 通知引擎目标区域没识别就优先补那里
   invoke('seek_notify', { t: video.currentTime }).catch(() => {});
 });
@@ -321,29 +334,10 @@ document.addEventListener('keydown', e => {
   else if (e.code === 'ArrowDown') { video.volume = Math.max(0, video.volume - 0.1); $('volBar').value = video.volume * 100; }
 });
 
-// ===== 播放列表 (右侧隐藏面板, localStorage 持久化) =====
+// ===== 播放列表 (右侧隐藏面板, 后端 JSON 文件持久化) =====
 const playlistPanel = $('playlistPanel');
 
-function loadPlaylist() {
-  try { return JSON.parse(storageGet('subpilot_playlist') || '[]'); }
-  catch { return []; }
-}
-function savePlaylist(l) { storageSet('subpilot_playlist', JSON.stringify(l)); }
-
-function addToPlaylist(path) {
-  let l = loadPlaylist().filter(e => e.path !== path);
-  l.unshift({ path, name: path.split(/[\\/]/).pop(), ts: Date.now() });
-  savePlaylist(l.slice(0, 50));
-  renderPlaylist();
-}
-
-function removeFromPlaylist(path) {
-  savePlaylist(loadPlaylist().filter(e => e.path !== path));
-  renderPlaylist();
-}
-
-function renderPlaylist() {
-  const l = loadPlaylist();
+function renderPlaylist(l) {
   $('plCount').textContent = l.length ? `${l.length}` : '';
   const el = $('plList');
   el.innerHTML = '';
@@ -356,20 +350,27 @@ function renderPlaylist() {
     div.className = 'pl-item' + (video.dataset.path === e.path ? ' active' : '');
     div.innerHTML = `<span class="name" title="${esc(e.path)}">${esc(e.name)}</span><span class="del" title="删除记录">✕</span>`;
     div.addEventListener('click', () => loadVideo(e.path));
-    div.querySelector('.del').addEventListener('click', ev => {
+    div.querySelector('.del').addEventListener('click', async ev => {
       ev.stopPropagation();
-      removeFromPlaylist(e.path);
+      try { renderPlaylist(await invoke('playlist_remove', { path: e.path })); } catch (err) { /* 忽略 */ }
     });
     el.appendChild(div);
   }
 }
 
-$('btnPlaylist').addEventListener('click', () => {
+async function addToPlaylist(path) {
+  try { renderPlaylist(await invoke('playlist_add', { path })); }
+  catch (e) { /* 记录失败不影响播放 */ }
+}
+
+$('btnPlaylist').addEventListener('click', async () => {
   playlistPanel.classList.toggle('open');
-  renderPlaylist();
+  try { renderPlaylist(await invoke('get_playlist')); } catch (e) { /* 忽略 */ }
 });
 $('plHide').addEventListener('click', () => playlistPanel.classList.remove('open'));
-$('plClear').addEventListener('click', () => { savePlaylist([]); renderPlaylist(); });
+$('plClear').addEventListener('click', async () => {
+  try { renderPlaylist(await invoke('playlist_clear')); } catch (e) { /* 忽略 */ }
+});
 
 // ===== 工具 =====
 function fmtTime(sec) {

@@ -71,6 +71,10 @@ fn main() {
             cancel_batch,
             diag_log,
             get_media_url,
+            get_playlist,
+            playlist_add,
+            playlist_remove,
+            playlist_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
@@ -192,6 +196,86 @@ fn get_media_url(path: String, state: State<AppState>) -> Result<String, String>
         return Err(format!("文件不存在: {}", path));
     }
     Ok(state.media.url_for(&path))
+}
+
+// ============================================================
+// 播放列表 (JSON 文件持久化: ~/.local/share/subpilot/playlist.json)
+// ============================================================
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PlaylistEntry {
+    path: String,
+    name: String,
+    ts: u64,
+}
+
+fn playlist_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    std::path::PathBuf::from(home)
+        .join(".local/share/subpilot/playlist.json")
+}
+
+static PLAYLIST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn read_playlist() -> Vec<PlaylistEntry> {
+    let _g = PLAYLIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::read_to_string(playlist_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_playlist(l: &[PlaylistEntry]) -> Result<(), String> {
+    let _g = PLAYLIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = playlist_path();
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
+    }
+    let json = serde_json::to_string_pretty(l).map_err(|e| e.to_string())?;
+    std::fs::write(&p, json).map_err(|e| format!("写入播放列表失败: {}", e))
+}
+
+#[tauri::command]
+fn get_playlist() -> Vec<PlaylistEntry> {
+    read_playlist()
+}
+
+#[tauri::command]
+fn playlist_add(path: String) -> Result<Vec<PlaylistEntry>, String> {
+    let mut l = read_playlist();
+    l.retain(|e| e.path != path);
+    let name = std::path::Path::new(&path)
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.clone());
+    l.insert(
+        0,
+        PlaylistEntry {
+            path,
+            name,
+            ts: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        },
+    );
+    l.truncate(50);
+    write_playlist(&l)?;
+    Ok(l)
+}
+
+#[tauri::command]
+fn playlist_remove(path: String) -> Result<Vec<PlaylistEntry>, String> {
+    let mut l = read_playlist();
+    l.retain(|e| e.path != path);
+    write_playlist(&l)?;
+    Ok(l)
+}
+
+#[tauri::command]
+fn playlist_clear() -> Result<Vec<PlaylistEntry>, String> {
+    write_playlist(&[])?;
+    Ok(Vec::new())
 }
 
 fn run_batch(
