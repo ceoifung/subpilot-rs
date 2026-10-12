@@ -127,13 +127,12 @@ $('btnExport').addEventListener('click', async () => {
   }
 });
 
-// 批量导出: 多选视频后台依次生成 SRT; 运行中再点一次 = 取消
+// 批量导出: 多选视频后台依次生成 SRT; 处理面板展示进度
 $('btnBatch').addEventListener('click', async () => {
   try {
     const st = await invoke('get_batch_status');
     if (st.running) {
-      await invoke('cancel_batch');
-      statusText.textContent = '⏹ 正在取消批量任务...';
+      invoke('cancel_batch').catch(() => {});
       return;
     }
   } catch (e) { /* 忽略 */ }
@@ -148,10 +147,36 @@ $('btnBatch').addEventListener('click', async () => {
   try {
     const r = await invoke('batch_export', { paths: files, language: lang, target });
     statusText.textContent = `📦 ${r}`;
+    renderBatchPanel({ running: true, done: 0, failed: 0, total: files.length, message: r, files: [] });
+    $('batchOverlay').style.display = 'flex';
   } catch (e) {
     statusText.textContent = `⚠ ${e}`;
   }
 });
+
+// ===== 批量面板 =====
+function renderBatchPanel(b) {
+  $('batchSummary').textContent = b.total > 0 ? `${b.done + b.failed} / ${b.total} · 失败 ${b.failed}` : '';
+  const pct = b.total > 0 ? ((b.done + b.failed) / b.total) * 100 : 0;
+  $('batchProgressBar').style.width = `${pct.toFixed(1)}%`;
+  const list = $('batchList');
+  list.innerHTML = '';
+  for (const f of b.files) {
+    const cls = f.state.startsWith('✓') ? 'ok' : (f.state.startsWith('✗') ? 'err' : (f.state === '处理中' ? 'run' : ''));
+    const div = document.createElement('div');
+    div.className = 'bf';
+    div.innerHTML = `<span class="name">${esc(f.name)}</span><span class="st ${cls}">${esc(f.state)}</span>`;
+    list.appendChild(div);
+  }
+  $('batchCancel').style.display = b.running ? '' : 'none';
+}
+
+$('batchCancel').addEventListener('click', () => invoke('cancel_batch').catch(() => {}));
+$('batchClose').addEventListener('click', () => { $('batchOverlay').style.display = 'none'; });
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 
 // ===== 字幕更新 =====
 async function updateSubtitle() {
@@ -175,24 +200,27 @@ async function updateSubtitle() {
   }
 }
 
-// ===== 状态栏轮询 (进度/消息; 批量任务优先显示) =====
+// ===== 状态栏轮询 (进度/消息; 批量任务优先显示并驱动面板) =====
 let batchFinishedAt = 0;
 setInterval(async () => {
   try {
     const b = await invoke('get_batch_status');
+    if ($('batchOverlay').style.display !== 'none') {
+      renderBatchPanel(b);
+      if (!b.running && b.total > 0 && (b.done + b.failed) >= b.total && !batchFinishedAt) {
+        batchFinishedAt = performance.now();
+        statusText.textContent = b.message;
+      }
+    }
     if (b.running) {
       batchFinishedAt = 0;
       statusText.textContent = b.message;
-      const pct = b.total > 0 ? (b.done / b.total) * 100 : 0;
+      const pct = b.total > 0 ? ((b.done + b.failed) / b.total) * 100 : 0;
       statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
       return;
     }
     if (batchFinishedAt > 0 && performance.now() - batchFinishedAt < 10000) return;
-    if (b.done + b.failed > 0 && batchFinishedAt === 0) {
-      batchFinishedAt = performance.now();
-      statusText.textContent = b.message;
-      return;
-    }
+    batchFinishedAt = 0;
     const st = await invoke('get_engine_status');
     if (st.current_message) statusText.textContent = st.current_message;
     const pct = st.total_entries > 0 ? (st.translated / st.total_entries) * 100 : 0;

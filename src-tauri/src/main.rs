@@ -21,12 +21,19 @@ pub struct AppState {
 
 /// 批量导出任务状态 (前端轮询)
 #[derive(Debug, Clone, serde::Serialize, Default)]
+pub struct BatchFile {
+    pub name: String,
+    pub state: String, // 待处理 / 处理中 / ✓ 完成 / ✗ 失败 / 已取消
+}
+
+#[derive(Debug, Clone, serde::Serialize, Default)]
 pub struct BatchInfo {
     pub running: bool,
     pub done: usize,
     pub total: usize,
     pub failed: usize,
     pub message: String,
+    pub files: Vec<BatchFile>,
 }
 
 #[derive(Default)]
@@ -172,26 +179,42 @@ fn run_batch(
     batch.running.store(true, Ordering::SeqCst);
     batch.cancel.store(false, Ordering::SeqCst);
 
-    fn report(batch: &Arc<BatchState>, running: bool, done: usize, failed: usize, total: usize, msg: &str) {
+    fn report(batch: &Arc<BatchState>, running: bool, done: usize, failed: usize, total: usize, msg: &str, files: &[BatchFile]) {
         if let Ok(mut m) = batch.info.lock() {
-            *m = BatchInfo { running, done, total, failed, message: msg.to_string() };
+            *m = BatchInfo { running, done, total, failed, message: msg.to_string(), files: files.to_vec() };
         }
     }
+    fn set_file(files: &mut [BatchFile], i: usize, state: &str) {
+        if let Some(f) = files.get_mut(i) {
+            f.state = state.to_string();
+        }
+    }
+
+    let mut files: Vec<BatchFile> = paths
+        .iter()
+        .map(|p| {
+            let name = std::path::Path::new(p)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| p.clone());
+            BatchFile { name, state: "待处理".into() }
+        })
+        .collect();
+    report(&batch, true, done, failed, total, "批量任务开始", &files);
 
     for (i, path) in paths.iter().enumerate() {
         if batch.cancel.load(Ordering::SeqCst) {
             break;
         }
-        let name = std::path::Path::new(path)
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| path.clone());
-        report(&batch, true, done, failed, total, &format!("[{}/{}] 识别中: {}", i + 1, total, name));
+        let name = files[i].name.clone();
+        set_file(&mut files, i, "处理中");
+        report(&batch, true, done, failed, total, &format!("[{}/{}] 识别中: {}", i + 1, total, name), &files);
 
         let mut engine = subtitle::SubtitleEngine::new(Arc::clone(&models));
         if let Err(e) = engine.start(path, language.as_deref(), target) {
             failed += 1;
-            report(&batch, true, done, failed, total, &format!("[{}/{}] 启动失败: {} ({})", i + 1, total, name, e));
+            set_file(&mut files, i, &format!("✗ 失败 ({})", e));
+            report(&batch, true, done, failed, total, &format!("[{}/{}] 启动失败: {}", i + 1, total, name), &files);
             continue;
         }
 
@@ -216,29 +239,38 @@ fn run_batch(
             match engine.export_srt() {
                 Ok(p) => {
                     done += 1;
-                    report(&batch, true, done, failed, total, &format!("✓ [{}/{}] 已生成: {}", i + 1, total, p));
+                    set_file(&mut files, i, &format!("✓ 已生成 {}", p));
                 }
                 Err(e) => {
                     failed += 1;
-                    report(&batch, true, done, failed, total, &format!("[{}/{}] 导出失败: {} ({})", i + 1, total, name, e));
+                    set_file(&mut files, i, &format!("✗ 导出失败 ({})", e));
                 }
             }
         } else if batch.cancel.load(Ordering::SeqCst) {
             engine.stop();
+            set_file(&mut files, i, "已取消");
             break;
         } else {
             failed += 1;
-            report(&batch, true, done, failed, total, &format!("[{}/{}] 处理失败: {}", i + 1, total, name));
+            set_file(&mut files, i, "✗ 处理失败");
         }
         engine.stop();
+        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, files[i].state), &files);
     }
 
     let cancelled = batch.cancel.load(Ordering::SeqCst);
+    if cancelled {
+        for f in files.iter_mut() {
+            if f.state == "待处理" {
+                f.state = "已取消".into();
+            }
+        }
+    }
     let msg = if cancelled {
         format!("⏹ 批量已取消: 成功 {}, 失败 {}", done, failed)
     } else {
         format!("✓ 批量完成: 成功 {}, 失败 {}", done, failed)
     };
-    report(&batch, false, done, failed, total, &msg);
+    report(&batch, false, done, failed, total, &msg, &files);
     batch.running.store(false, Ordering::SeqCst);
 }

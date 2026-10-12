@@ -65,6 +65,22 @@
       <span id="statusText">就绪 · 拖入视频开始</span>
       <div id="statusProgress" class="status-progress"></div>
     </div>
+
+    <!-- 批量导出面板 -->
+    <div id="batchOverlay" class="batch-overlay" style="display:none">
+      <div class="batch-panel">
+        <div class="batch-head">
+          <span>📦 批量导出</span>
+          <span id="batchSummary" class="batch-summary"></span>
+        </div>
+        <div class="batch-progress"><div id="batchProgressBar"></div></div>
+        <div id="batchList" class="batch-list"></div>
+        <div class="batch-actions">
+          <button id="batchCancel" class="batch-btn">取消任务</button>
+          <button id="batchClose" class="batch-btn primary">关闭</button>
+        </div>
+      </div>
+    </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
