@@ -2,11 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod subtitle;
+mod whisper_engine;
+mod translate;
+mod audio;
 
 use std::sync::Mutex;
-use tauri::{State};
+use tauri::State;
 
-/// 全局字幕引擎状态 (Tauri 自动管理生命周期)
+/// 全局字幕引擎状态
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
 }
@@ -46,11 +49,10 @@ fn get_subtitle_at(
     time_sec: f64,
     state: State<AppState>,
 ) -> Option<subtitle::SubtitleEntry> {
-    let engine = state.engine.lock().ok()?;
-    engine.get_at(time_sec)
+    state.engine.lock().ok()?.get_at(time_sec)
 }
 
-/// 获取引擎状态 (识别进度、翻译进度)
+/// 获取引擎状态
 #[tauri::command]
 fn get_engine_status(state: State<AppState>) -> subtitle::EngineStatus {
     state
