@@ -38,6 +38,15 @@ getCurrentWebview().onDragDropEvent(event => {
   }
 });
 
+// ===== 安全存储: webkit 某些上下文 localStorage 访问会抛异常, 用内存兜底 =====
+const memStore = new Map();
+function storageGet(k) {
+  try { return localStorage.getItem(k); } catch { return memStore.has(k) ? memStore.get(k) : null; }
+}
+function storageSet(k, v) {
+  try { localStorage.setItem(k, v); } catch { memStore.set(k, v); }
+}
+
 // ===== 加载视频 =====
 async function loadVideo(path) {
   video.dataset.path = path;
@@ -52,10 +61,10 @@ async function loadVideo(path) {
   video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
   $('videoArea').classList.add('has-video');
   $('btnPlay').textContent = '⏸';
-  statusText.textContent = '模型加载中...';
-  addToPlaylist(path);
+  statusText.textContent = '引擎启动中...';
 
-  // 调用 Rust 后端启动字幕引擎 (已有 SRT 缓存则秒出)
+  // 调用 Rust 后端启动字幕引擎 (已有 SRT 缓存则秒出) — 必须先于播放列表记录,
+  // 任何 UI 副作用都不能挡住引擎启动
   const lang = $('langSelect').value || null;
   const target = $('targetSelect').value;
   try {
@@ -68,6 +77,7 @@ async function loadVideo(path) {
   } catch (e) {
     statusText.textContent = `⚠ ${e}`;
   }
+  try { addToPlaylist(path); } catch (e) { /* 记录失败不影响播放 */ }
 }
 
 // 视频加载失败提示 (缺解码器/文件不存在)
@@ -315,10 +325,10 @@ document.addEventListener('keydown', e => {
 const playlistPanel = $('playlistPanel');
 
 function loadPlaylist() {
-  try { return JSON.parse(localStorage.getItem('subpilot_playlist') || '[]'); }
+  try { return JSON.parse(storageGet('subpilot_playlist') || '[]'); }
   catch { return []; }
 }
-function savePlaylist(l) { localStorage.setItem('subpilot_playlist', JSON.stringify(l)); }
+function savePlaylist(l) { storageSet('subpilot_playlist', JSON.stringify(l)); }
 
 function addToPlaylist(path) {
   let l = loadPlaylist().filter(e => e.path !== path);
