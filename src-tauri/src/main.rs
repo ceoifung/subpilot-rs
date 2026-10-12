@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod media_server;
 mod paths;
 mod subtitle;
 mod translate;
@@ -12,11 +13,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::State;
 
-/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务
+/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
     pub models: Arc<subtitle::ModelCache>,
     pub batch: Arc<BatchState>,
+    pub media: media_server::MediaServer,
 }
 
 /// 批量导出任务状态 (前端轮询)
@@ -45,12 +47,16 @@ pub struct BatchState {
 
 fn main() {
     let models = Arc::new(subtitle::ModelCache::new());
+    let media = media_server::MediaServer::start()
+        .expect("媒体服务器启动失败 (127.0.0.1 端口占用?)");
+    eprintln!("[SubPilot] 媒体服务器: 127.0.0.1:{}", media_url_port(&media));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             engine: Mutex::new(subtitle::SubtitleEngine::new(Arc::clone(&models))),
             models,
             batch: Arc::new(BatchState::default()),
+            media,
         })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
@@ -63,9 +69,15 @@ fn main() {
             batch_export,
             get_batch_status,
             cancel_batch,
+            diag_log,
+            get_media_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
+}
+
+fn media_url_port(m: &media_server::MediaServer) -> u16 {
+    m.url_for("/x").rsplit(':').next().unwrap_or("0").parse().unwrap_or(0)
 }
 
 /// 启动字幕引擎 (前端 loadVideo 时调用); 已有 SRT 缓存则直接使用
@@ -165,6 +177,21 @@ fn get_batch_status(state: State<AppState>) -> BatchInfo {
 #[tauri::command]
 fn cancel_batch(state: State<AppState>) {
     state.batch.cancel.store(true, Ordering::SeqCst);
+}
+
+/// 前端诊断日志 (排障用: 把 webview 内的测试结果打到后端 stdout)
+#[tauri::command]
+fn diag_log(msg: String) {
+    eprintln!("[DIAG] {}", msg);
+}
+
+/// 获取视频的本地 HTTP 播放地址 (webkit 无法跨源加载 file://, 走内置媒体服务器)
+#[tauri::command]
+fn get_media_url(path: String, state: State<AppState>) -> Result<String, String> {
+    if !std::path::Path::new(&path).is_file() {
+        return Err(format!("文件不存在: {}", path));
+    }
+    Ok(state.media.url_for(&path))
 }
 
 fn run_batch(

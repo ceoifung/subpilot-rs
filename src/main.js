@@ -22,6 +22,29 @@ let seeking = false;
 // ===== 启动: 预载模型, 打开视频零等待 =====
 invoke('preload_models').catch(() => {});
 
+// ===== 播放能力自检 (结果打到后端日志, 排障用) =====
+(async () => {
+  const p = '/home/ceoifung/ai-work/test-videos/sintel_trailer.mp4';
+  try {
+    const url = await invoke('get_media_url', { path: p });
+    await new Promise(resolve => {
+      const v = document.createElement('video');
+      v.preload = 'auto'; v.muted = true;
+      const done = r => {
+        invoke('diag_log', { msg: `媒体服务器 ${r}: src=${v.currentSrc.slice(0, 60)} readyState=${v.readyState}${v.error ? ' errCode=' + v.error.code : ''}` }).catch(() => {});
+        v.src = ''; resolve();
+      };
+      v.addEventListener('loadedmetadata', () => done('OK元数据'));
+      v.addEventListener('error', () => setTimeout(() => done('FAIL'), 200));
+      setTimeout(() => done('TIMEOUT8s'), 8000);
+      v.src = url;
+      v.load();
+    });
+  } catch (e) {
+    invoke('diag_log', { msg: `自检跳过: ${e}` }).catch(() => {});
+  }
+})();
+
 // ===== 文件打开 =====
 $('btnOpen').addEventListener('click', async () => {
   const file = await open({
@@ -41,7 +64,14 @@ getCurrentWebview().onDragDropEvent(event => {
 // ===== 加载视频 =====
 async function loadVideo(path) {
   video.dataset.path = path;
-  video.src = convertFileSrc(path);
+  let src;
+  try {
+    src = await invoke('get_media_url', { path });
+  } catch (e) {
+    statusText.textContent = `⚠ ${e}`;
+    return;
+  }
+  video.src = src;
   video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
   $('videoArea').classList.add('has-video');
   $('btnPlay').textContent = '⏸';
