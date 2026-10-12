@@ -126,8 +126,31 @@ $('btnExport').addEventListener('click', async () => {
     statusText.textContent = `⚠ ${e}`;
   }
 });
-$('btnBatch').addEventListener('click', () => {
-  statusText.textContent = '批量导出: 后续版本提供, 当前请逐个打开后点「导出」';
+
+// 批量导出: 多选视频后台依次生成 SRT; 运行中再点一次 = 取消
+$('btnBatch').addEventListener('click', async () => {
+  try {
+    const st = await invoke('get_batch_status');
+    if (st.running) {
+      await invoke('cancel_batch');
+      statusText.textContent = '⏹ 正在取消批量任务...';
+      return;
+    }
+  } catch (e) { /* 忽略 */ }
+
+  const files = await open({
+    multiple: true,
+    filters: [{ name: '视频/音频', extensions: ['mp4','mkv','avi','mov','wmv','flv','webm','ts','m4v','mp3','wav','m4a','flac'] }],
+  });
+  if (!files || !files.length) return;
+  const lang = $('langSelect').value || null;
+  const target = $('targetSelect').value;
+  try {
+    const r = await invoke('batch_export', { paths: files, language: lang, target });
+    statusText.textContent = `📦 ${r}`;
+  } catch (e) {
+    statusText.textContent = `⚠ ${e}`;
+  }
 });
 
 // ===== 字幕更新 =====
@@ -152,9 +175,24 @@ async function updateSubtitle() {
   }
 }
 
-// ===== 状态栏轮询 (进度/消息) =====
+// ===== 状态栏轮询 (进度/消息; 批量任务优先显示) =====
+let batchFinishedAt = 0;
 setInterval(async () => {
   try {
+    const b = await invoke('get_batch_status');
+    if (b.running) {
+      batchFinishedAt = 0;
+      statusText.textContent = b.message;
+      const pct = b.total > 0 ? (b.done / b.total) * 100 : 0;
+      statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+      return;
+    }
+    if (batchFinishedAt > 0 && performance.now() - batchFinishedAt < 10000) return;
+    if (b.done + b.failed > 0 && batchFinishedAt === 0) {
+      batchFinishedAt = performance.now();
+      statusText.textContent = b.message;
+      return;
+    }
     const st = await invoke('get_engine_status');
     if (st.current_message) statusText.textContent = st.current_message;
     const pct = st.total_entries > 0 ? (st.translated / st.total_entries) * 100 : 0;

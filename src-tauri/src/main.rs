@@ -7,13 +7,33 @@ mod subtitle;
 mod translate;
 mod whisper_engine;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::State;
 
-/// 全局状态: 字幕引擎 + 共享模型缓存
+/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
     pub models: Arc<subtitle::ModelCache>,
+    pub batch: Arc<BatchState>,
+}
+
+/// 批量导出任务状态 (前端轮询)
+#[derive(Debug, Clone, serde::Serialize, Default)]
+pub struct BatchInfo {
+    pub running: bool,
+    pub done: usize,
+    pub total: usize,
+    pub failed: usize,
+    pub message: String,
+}
+
+#[derive(Default)]
+pub struct BatchState {
+    pub running: AtomicBool,
+    pub cancel: AtomicBool,
+    pub info: Mutex<BatchInfo>,
 }
 
 fn main() {
@@ -23,6 +43,7 @@ fn main() {
         .manage(AppState {
             engine: Mutex::new(subtitle::SubtitleEngine::new(Arc::clone(&models))),
             models,
+            batch: Arc::new(BatchState::default()),
         })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
@@ -32,6 +53,9 @@ fn main() {
             seek_notify,
             preload_models,
             export_srt,
+            batch_export,
+            get_batch_status,
+            cancel_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
@@ -99,4 +123,122 @@ fn export_srt(state: State<AppState>) -> Result<String, String> {
         .lock()
         .map_err(|e| e.to_string())?
         .export_srt()
+}
+
+/// 批量导出: 多个视频依次 识别+翻译+存SRT (后台线程, 与播放器共享模型)
+#[tauri::command]
+fn batch_export(
+    paths: Vec<String>,
+    language: Option<String>,
+    target: String,
+    state: State<AppState>,
+) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("未选择文件".into());
+    }
+    if state.batch.running.load(Ordering::SeqCst) {
+        return Err("批量任务进行中, 点「批量」可取消".into());
+    }
+    let models = Arc::clone(&state.models);
+    let batch = Arc::clone(&state.batch);
+    let lang = language;
+    let tgt = target;
+    let n = paths.len();
+    std::thread::spawn(move || run_batch(paths, lang, &tgt, models, batch));
+    Ok(format!("批量任务已启动: {} 个文件", n))
+}
+
+/// 批量任务进度
+#[tauri::command]
+fn get_batch_status(state: State<AppState>) -> BatchInfo {
+    state.batch.info.lock().map(|i| i.clone()).unwrap_or_default()
+}
+
+/// 取消批量任务
+#[tauri::command]
+fn cancel_batch(state: State<AppState>) {
+    state.batch.cancel.store(true, Ordering::SeqCst);
+}
+
+fn run_batch(
+    paths: Vec<String>,
+    language: Option<String>,
+    target: &str,
+    models: Arc<subtitle::ModelCache>,
+    batch: Arc<BatchState>,
+) {
+    let total = paths.len();
+    let (mut done, mut failed) = (0usize, 0usize);
+    batch.running.store(true, Ordering::SeqCst);
+    batch.cancel.store(false, Ordering::SeqCst);
+
+    fn report(batch: &Arc<BatchState>, running: bool, done: usize, failed: usize, total: usize, msg: &str) {
+        if let Ok(mut m) = batch.info.lock() {
+            *m = BatchInfo { running, done, total, failed, message: msg.to_string() };
+        }
+    }
+
+    for (i, path) in paths.iter().enumerate() {
+        if batch.cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        report(&batch, true, done, failed, total, &format!("[{}/{}] 识别中: {}", i + 1, total, name));
+
+        let mut engine = subtitle::SubtitleEngine::new(Arc::clone(&models));
+        if let Err(e) = engine.start(path, language.as_deref(), target) {
+            failed += 1;
+            report(&batch, true, done, failed, total, &format!("[{}/{}] 启动失败: {} ({})", i + 1, total, name, e));
+            continue;
+        }
+
+        // 等待该文件识别+翻译完成 (缓存命中会立即完成)
+        let mut ok = false;
+        loop {
+            if batch.cancel.load(Ordering::SeqCst) {
+                break;
+            }
+            let st = engine.status();
+            if st.current_message.contains("错误") {
+                break;
+            }
+            if st.asr_done && (st.total_entries == 0 || st.translated >= st.total_entries) {
+                ok = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+
+        if ok {
+            match engine.export_srt() {
+                Ok(p) => {
+                    done += 1;
+                    report(&batch, true, done, failed, total, &format!("✓ [{}/{}] 已生成: {}", i + 1, total, p));
+                }
+                Err(e) => {
+                    failed += 1;
+                    report(&batch, true, done, failed, total, &format!("[{}/{}] 导出失败: {} ({})", i + 1, total, name, e));
+                }
+            }
+        } else if batch.cancel.load(Ordering::SeqCst) {
+            engine.stop();
+            break;
+        } else {
+            failed += 1;
+            report(&batch, true, done, failed, total, &format!("[{}/{}] 处理失败: {}", i + 1, total, name));
+        }
+        engine.stop();
+    }
+
+    let cancelled = batch.cancel.load(Ordering::SeqCst);
+    let msg = if cancelled {
+        format!("⏹ 批量已取消: 成功 {}, 失败 {}", done, failed)
+    } else {
+        format!("✓ 批量完成: 成功 {}, 失败 {}", done, failed)
+    };
+    report(&batch, false, done, failed, total, &msg);
+    batch.running.store(false, Ordering::SeqCst);
 }
