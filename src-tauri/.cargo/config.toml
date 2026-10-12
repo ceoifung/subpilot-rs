@@ -1,0 +1,5 @@
+[target.x86_64-unknown-linux-gnu]
+# whisper.cpp 和 llama.cpp 各自静态内嵌一份 ggml, 同一二进制内符号冲突;
+# 允许重复定义(先到先得)。两边 ggml 版本相近且冲突符号均为稳定 API,
+# 已在冒烟测试中验证两个引擎可在同一进程正确工作。
+rustflags = ["-C", "link-arg=-Wl,--allow-multiple-definition"]
