@@ -483,6 +483,14 @@ impl SubtitleEngine {
     ) -> Result<(), String> {
         self.stop();
 
+        // 每次启动用全新的会话状态(store/running/队列), 旧线程持旧 Arc 自行退出,
+        // 识别中的 whisper 块还要跑几十秒 — 丢后台线程收尸, 不阻塞本次启动与状态查询
+        self.store = Arc::new(Mutex::new(SubtitleStore::default()));
+        self.status = Arc::new(Mutex::new(EngineStatus::default()));
+        self.running = Arc::new(AtomicBool::new(true));
+        self.restart_from = Arc::new(Mutex::new(None));
+        self.uid_counter = Arc::new(AtomicU64::new(1));
+
         if let Ok(mut v) = self.current_video.lock() {
             *v = Some(video_path.to_string());
         }
@@ -557,11 +565,16 @@ impl SubtitleEngine {
 
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
+        // 后台收尸: 识别中的 whisper 块还要跑几十秒, 不在这里阻塞等它
         if let Some(t) = self.asr_thread.take() {
-            let _ = t.join();
+            std::thread::spawn(move || {
+                let _ = t.join();
+            });
         }
         if let Some(t) = self.tr_thread.take() {
-            let _ = t.join();
+            std::thread::spawn(move || {
+                let _ = t.join();
+            });
         }
         if let Ok(mut s) = self.store.lock() {
             s.clear();
