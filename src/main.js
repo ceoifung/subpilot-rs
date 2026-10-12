@@ -127,55 +127,91 @@ $('btnExport').addEventListener('click', async () => {
   }
 });
 
-// 批量导出: 多选视频后台依次生成 SRT; 处理面板展示进度
-$('btnBatch').addEventListener('click', async () => {
-  try {
-    const st = await invoke('get_batch_status');
-    if (st.running) {
-      invoke('cancel_batch').catch(() => {});
-      return;
-    }
-  } catch (e) { /* 忽略 */ }
+// ===== 批量导出面板 (Python 版交互: 先组列表 → 开始导出 → 逐文件处理) =====
+let batchFiles = [];   // [{path, name}] 编辑中的列表
+const batchOverlay = $('batchOverlay');
 
+$('btnBatch').addEventListener('click', async () => {
+  $('batchTarget').textContent = `译成: ${$('targetSelect').value}`;
+  renderBatchList();
+  batchOverlay.style.display = 'flex';
+  refreshBatchButtons();
+});
+
+$('batchClose').addEventListener('click', () => { batchOverlay.style.display = 'none'; });
+
+$('batchAdd').addEventListener('click', async () => {
   const files = await open({
     multiple: true,
     filters: [{ name: '视频/音频', extensions: ['mp4','mkv','avi','mov','wmv','flv','webm','ts','m4v','mp3','wav','m4a','flac'] }],
   });
-  if (!files || !files.length) return;
-  const lang = $('langSelect').value || null;
-  const target = $('targetSelect').value;
+  if (!files) return;
+  const arr = Array.isArray(files) ? files : [files];
+  for (const p of arr) {
+    if (!batchFiles.some(f => f.path === p)) {
+      batchFiles.push({ path: p, name: p.split(/[\\/]/).pop() });
+    }
+  }
+  renderBatchList();
+  refreshBatchButtons();
+});
+
+$('batchRemove').addEventListener('click', () => {
+  batchFiles = batchFiles.filter(f => !f.sel);
+  renderBatchList();
+  refreshBatchButtons();
+});
+
+$('batchStart').addEventListener('click', async () => {
+  if (!batchFiles.length) return;
   try {
-    const r = await invoke('batch_export', { paths: files, language: lang, target });
+    const r = await invoke('batch_export', {
+      paths: batchFiles.map(f => f.path),
+      language: $('batchLang').value || null,
+      target: $('targetSelect').value,
+    });
     statusText.textContent = `📦 ${r}`;
-    renderBatchPanel({ running: true, done: 0, failed: 0, total: files.length, message: r, files: [] });
-    $('batchOverlay').style.display = 'flex';
+    batchFiles.forEach(f => { f.state = '待处理'; delete f.sel; });
+    renderBatchList();
+    refreshBatchButtons();
   } catch (e) {
     statusText.textContent = `⚠ ${e}`;
   }
 });
 
-// ===== 批量面板 =====
-function renderBatchPanel(b) {
-  $('batchSummary').textContent = b.total > 0 ? `${b.done + b.failed} / ${b.total} · 失败 ${b.failed}` : '';
-  const pct = b.total > 0 ? ((b.done + b.failed) / b.total) * 100 : 0;
-  $('batchProgressBar').style.width = `${pct.toFixed(1)}%`;
+$('batchStop').addEventListener('click', () => invoke('cancel_batch').catch(() => {}));
+
+function renderBatchList() {
   const list = $('batchList');
   list.innerHTML = '';
-  for (const f of b.files) {
-    const cls = f.state.startsWith('✓') ? 'ok' : (f.state.startsWith('✗') ? 'err' : (f.state === '处理中' ? 'run' : ''));
+  for (const f of batchFiles) {
+    const st = f.state || '待处理';
+    const cls = st.startsWith('✓') ? 'ok' : (st.startsWith('✗') ? 'err' : (st === '处理中' || st.startsWith('识别') || st.startsWith('翻译') || st.startsWith('音轨') || st.startsWith('Whisper') ? 'run' : ''));
     const div = document.createElement('div');
-    div.className = 'bf';
-    div.innerHTML = `<span class="name">${esc(f.name)}</span><span class="st ${cls}">${esc(f.state)}</span>`;
+    div.className = 'bf' + (f.sel ? ' sel' : '');
+    div.innerHTML = `<span class="name">${esc(f.name)}</span><span class="st ${cls}">${esc(st)}</span><span class="del" title="移除">✕</span>`;
+    div.addEventListener('click', () => { f.sel = !f.sel; div.classList.toggle('sel', f.sel); });
+    div.querySelector('.del').addEventListener('click', e => {
+      e.stopPropagation();
+      batchFiles = batchFiles.filter(x => x !== f);
+      renderBatchList();
+      refreshBatchButtons();
+    });
     list.appendChild(div);
   }
-  $('batchCancel').style.display = b.running ? '' : 'none';
 }
 
-$('batchCancel').addEventListener('click', () => invoke('cancel_batch').catch(() => {}));
-$('batchClose').addEventListener('click', () => { $('batchOverlay').style.display = 'none'; });
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function refreshBatchButtons() {
+  let running = false;
+  invoke('get_batch_status').then(b => { running = b.running; update(running); }).catch(() => update(false));
+  function update(running) {
+    $('batchStart').style.display = running ? 'none' : '';
+    $('batchStop').style.display = running ? '' : 'none';
+    $('batchAdd').disabled = running;
+    $('batchRemove').disabled = running;
+    $('batchAdd').style.opacity = running ? 0.5 : 1;
+    $('batchRemove').style.opacity = running ? 0.5 : 1;
+  }
 }
 
 // ===== 字幕更新 =====
@@ -205,21 +241,40 @@ let batchFinishedAt = 0;
 setInterval(async () => {
   try {
     const b = await invoke('get_batch_status');
-    if ($('batchOverlay').style.display !== 'none') {
-      renderBatchPanel(b);
-      if (!b.running && b.total > 0 && (b.done + b.failed) >= b.total && !batchFinishedAt) {
-        batchFinishedAt = performance.now();
-        statusText.textContent = b.message;
-      }
-    }
     if (b.running) {
       batchFinishedAt = 0;
       statusText.textContent = b.message;
       const pct = b.total > 0 ? ((b.done + b.failed) / b.total) * 100 : 0;
       statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+      // 面板同步: 按文件名匹配更新行状态
+      if (batchOverlay.style.display !== 'none') {
+        for (const bf of b.files) {
+          const local = batchFiles.find(f => f.name === bf.name);
+          if (local) local.state = bf.state;
+        }
+        renderBatchList();
+        $('batchSummary').textContent = b.total > 0 ? `${b.done + b.failed} / ${b.total} · 失败 ${b.failed}` : '';
+        $('batchProgressBar').style.width = `${pct.toFixed(1)}%`;
+        $('batchStart').style.display = 'none';
+        $('batchStop').style.display = '';
+        $('batchAdd').style.opacity = 0.5;
+        $('batchRemove').style.opacity = 0.5;
+      }
       return;
     }
+    if (batchOverlay.style.display !== 'none') {
+      $('batchSummary').textContent = b.total > 0 ? `${b.done + b.failed} / ${b.total} · 失败 ${b.failed}` : '';
+      if (b.done + b.failed >= b.total && b.total > 0) {
+        $('batchProgressBar').style.width = '100%';
+        refreshBatchButtons();
+      }
+    }
     if (batchFinishedAt > 0 && performance.now() - batchFinishedAt < 10000) return;
+    if (b.done + b.failed > 0 && batchFinishedAt === 0 && b.total > 0) {
+      batchFinishedAt = performance.now();
+      statusText.textContent = b.message;
+      return;
+    }
     batchFinishedAt = 0;
     const st = await invoke('get_engine_status');
     if (st.current_message) statusText.textContent = st.current_message;

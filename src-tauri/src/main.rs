@@ -208,17 +208,18 @@ fn run_batch(
         }
         let name = files[i].name.clone();
         set_file(&mut files, i, "处理中");
-        report(&batch, true, done, failed, total, &format!("[{}/{}] 识别中: {}", i + 1, total, name), &files);
+        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &files);
+        let t0 = std::time::Instant::now();
 
         let mut engine = subtitle::SubtitleEngine::new(Arc::clone(&models));
         if let Err(e) = engine.start(path, language.as_deref(), target) {
             failed += 1;
-            set_file(&mut files, i, &format!("✗ 失败 ({})", e));
-            report(&batch, true, done, failed, total, &format!("[{}/{}] 启动失败: {}", i + 1, total, name), &files);
+            set_file(&mut files, i, &format!("✗ {}", truncate(&e, 60)));
+            report(&batch, true, done, failed, total, &files[i].state, &files);
             continue;
         }
 
-        // 等待该文件识别+翻译完成 (缓存命中会立即完成)
+        // 等待该文件识别+翻译完成 (缓存命中会立即完成); 行内实时显示引擎状态
         let mut ok = false;
         loop {
             if batch.cancel.load(Ordering::SeqCst) {
@@ -226,33 +227,36 @@ fn run_batch(
             }
             let st = engine.status();
             if st.current_message.contains("错误") {
+                set_file(&mut files, i, &format!("✗ {}", truncate(&st.current_message, 60)));
                 break;
             }
             if st.asr_done && (st.total_entries == 0 || st.translated >= st.total_entries) {
                 ok = true;
                 break;
             }
+            set_file(&mut files, i, &truncate(&st.current_message, 40));
+            report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &files);
             std::thread::sleep(Duration::from_secs(1));
         }
 
         if ok {
-            match engine.export_srt() {
+            // 批量导出: 与源文件同目录同名 (movie.mp4 → movie.srt)
+            let out = std::path::Path::new(path).with_extension("srt");
+            match engine.export_srt_as(&out.to_string_lossy()) {
                 Ok(p) => {
                     done += 1;
-                    set_file(&mut files, i, &format!("✓ 已生成 {}", p));
+                    let n = engine.status().total_entries;
+                    set_file(&mut files, i, &format!("✓ {}秒, {}条 → {}", t0.elapsed().as_secs(), n, p));
                 }
                 Err(e) => {
                     failed += 1;
-                    set_file(&mut files, i, &format!("✗ 导出失败 ({})", e));
+                    set_file(&mut files, i, &format!("✗ 导出失败 ({})", truncate(&e, 50)));
                 }
             }
         } else if batch.cancel.load(Ordering::SeqCst) {
             engine.stop();
             set_file(&mut files, i, "已取消");
             break;
-        } else {
-            failed += 1;
-            set_file(&mut files, i, "✗ 处理失败");
         }
         engine.stop();
         report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, files[i].state), &files);
@@ -273,4 +277,8 @@ fn run_batch(
     };
     report(&batch, false, done, failed, total, &msg, &files);
     batch.running.store(false, Ordering::SeqCst);
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
 }

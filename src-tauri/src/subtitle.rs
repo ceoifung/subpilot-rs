@@ -627,6 +627,15 @@ impl SubtitleEngine {
             .save_srt(&path)?;
         Ok(path.to_string_lossy().to_string())
     }
+
+    /// 导出 SRT 到指定路径 (批量导出用: <视频名>.srt)
+    pub fn export_srt_as(&self, out_path: &str) -> Result<String, String> {
+        self.store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .save_srt(&PathBuf::from(out_path))?;
+        Ok(out_path.to_string())
+    }
 }
 
 // ============================================================
