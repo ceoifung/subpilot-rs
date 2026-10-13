@@ -209,10 +209,22 @@ struct PlaylistEntry {
     ts: u64,
 }
 
+/// 系统标准数据目录: Windows %APPDATA%\subpilot, Linux ~/.local/share/subpilot
+fn data_dir() -> std::path::PathBuf {
+    if let Ok(d) = std::env::var("APPDATA") {
+        return std::path::PathBuf::from(d).join("subpilot");
+    }
+    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
+        return std::path::PathBuf::from(x).join("subpilot");
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    std::path::PathBuf::from(home).join(".local/share/subpilot")
+}
+
 fn playlist_path() -> std::path::PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    std::path::PathBuf::from(home)
-        .join(".local/share/subpilot/playlist.json")
+    data_dir().join("playlist.json")
 }
 
 static PLAYLIST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
