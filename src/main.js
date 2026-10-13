@@ -137,6 +137,10 @@ void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
 
 // ===== 加载视频 =====
 async function loadVideo(path) {
+  if (IS_ANDROID && String(path).startsWith('content:')) {
+    statusText.textContent = '⚠ 系统选择器的文件无法直接读取, 请把视频拷入应用 Movies 目录后从列表打开';
+    return;
+  }
   video.dataset.path = path;
   let src;
   if (IS_ANDROID) {
@@ -587,7 +591,17 @@ function setupMobilePlayer() {
   $('btnPlay').setAttribute('aria-label', '播放或暂停');
   $('btnMute').setAttribute('aria-label', '切换静音');
   $('seekBar').setAttribute('aria-label', '播放进度');
-  $('mobileOpen').addEventListener('click', () => $('btnOpen').click());
+  $('mobileOpen').addEventListener('click', async () => {
+    // Android 系统选择器返回 content:// URI, 后端 File::open 无法使用;
+    // 改为本机视频列表(应用 Movies 目录, 分区存储内可直读)
+    playlistPanel.classList.add('open');
+    let device = [];
+    try { device = await invoke('list_device_videos'); } catch (e) { /* 忽略 */ }
+    try { renderPlaylist(await invoke('get_playlist'), device); } catch (e) { /* 忽略 */ }
+    if (!device.length) {
+      statusText.textContent = '把视频拷到 Android/data/com.subpilot.app/files/Movies/ 后点刷新';
+    }
+  });
   $('btnMore').addEventListener('click', () => settings.showModal());
   $('mobileSettingsClose').addEventListener('click', () => settings.close());
   settings.addEventListener('click', e => {
