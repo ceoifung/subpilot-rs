@@ -184,21 +184,16 @@ $('btnPlay').addEventListener('click', () => {
 $('btnBack').addEventListener('click', () => { video.currentTime -= 10; });
 $('btnFwd').addEventListener('click', () => { video.currentTime += 10; });
 
-// 进度条 (拖动中只预览, 松手才真正 seek — 连续 currentTime 风暴会让软解码画面闪烁)
-let seekTimer = null;
+// 进度条 (拖动中只预览时间标签, 松手才真正 seek — 拖动中反复 seek 会叠加
+// 解码管线冲洗+识别重启成 CPU 风暴, 整个界面卡死)
 seekBar.addEventListener('pointerdown', () => { seeking = true; });
 seekBar.addEventListener('input', () => {
   const pct = seekBar.value / 1000;
   if (video.duration) {
     timeLabel.textContent = fmtTime(pct * video.duration) + ' / ' + fmtTime(video.duration);
   }
-  clearTimeout(seekTimer);
-  seekTimer = setTimeout(() => {
-    if (video.duration) video.currentTime = pct * video.duration;
-  }, 200);
 });
 seekBar.addEventListener('change', () => {
-  clearTimeout(seekTimer);
   const pct = seekBar.value / 1000;
   if (video.duration) video.currentTime = pct * video.duration;
   seeking = false;
@@ -273,9 +268,11 @@ $('batchAdd').addEventListener('click', async () => {
   });
   if (!files) return;
   const arr = Array.isArray(files) ? files : [files];
+  const defLang = $('batchLang').value || '';
+  const defTarget = $('targetSelect').value;
   for (const p of arr) {
     if (!batchFiles.some(f => f.path === p)) {
-      batchFiles.push({ path: p, name: p.split(/[\\/]/).pop() });
+      batchFiles.push({ path: p, name: p.split(/[\\/]/).pop(), lang: defLang, target: defTarget });
     }
   }
   renderBatchList();
@@ -292,9 +289,11 @@ $('batchStart').addEventListener('click', async () => {
   if (!batchFiles.length) return;
   try {
     const r = await invoke('batch_export', {
-      paths: batchFiles.map(f => f.path),
-      language: $('batchLang').value || null,
-      target: $('targetSelect').value,
+      files: batchFiles.map(f => ({
+        path: f.path,
+        language: f.lang || null,
+        target: f.target || $('targetSelect').value,
+      })),
     });
     statusText.textContent = `📦 ${r}`;
     batchFiles.forEach(f => { f.state = '待处理'; delete f.sel; });
@@ -307,7 +306,10 @@ $('batchStart').addEventListener('click', async () => {
 
 $('batchStop').addEventListener('click', () => invoke('cancel_batch').catch(() => {}));
 
-function renderBatchList() {
+const LANG_OPTS = [['', '自动'], ['zh', '中'], ['en', '英'], ['ja', '日'], ['ko', '韩'], ['fr', '法'], ['de', '德'], ['ru', '俄']];
+const TARGET_OPTS = [['简体中文', '译简中'], ['繁體中文', '译繁中'], ['English', '译EN']];
+
+function renderBatchList(running) {
   const list = $('batchList');
   list.innerHTML = '';
   for (const f of batchFiles) {
@@ -315,14 +317,42 @@ function renderBatchList() {
     const cls = st.startsWith('✓') ? 'ok' : (st.startsWith('✗') ? 'err' : (st === '处理中' || st.startsWith('识别') || st.startsWith('翻译') || st.startsWith('音轨') || st.startsWith('Whisper') ? 'run' : ''));
     const div = document.createElement('div');
     div.className = 'bf' + (f.sel ? ' sel' : '');
-    div.innerHTML = `<span class="name">${esc(f.name)}</span><span class="st ${cls}">${esc(st)}</span><span class="del" title="移除">✕</span>`;
-    div.addEventListener('click', () => { f.sel = !f.sel; div.classList.toggle('sel', f.sel); });
-    div.querySelector('.del').addEventListener('click', e => {
+    div.style.flexWrap = 'wrap';
+    const mkSel = (opts, val, key, title) => {
+      const s = document.createElement('select');
+      s.className = 'mini';
+      s.title = title;
+      s.disabled = !!running;
+      for (const [v, label] of opts) {
+        const o = document.createElement('option');
+        o.value = v; o.textContent = label;
+        s.appendChild(o);
+      }
+      s.value = val || '';
+      s.addEventListener('click', e => e.stopPropagation());
+      s.addEventListener('change', () => { f[key] = s.value; });
+      return s;
+    };
+    const row1 = document.createElement('div');
+    row1.style.cssText = 'display:flex;gap:6px;flex:1;min-width:0;align-items:center';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'name';
+    nameEl.textContent = f.name;
+    const del = document.createElement('span');
+    del.className = 'del'; del.title = '移除'; del.textContent = '✕';
+    del.addEventListener('click', e => {
       e.stopPropagation();
       batchFiles = batchFiles.filter(x => x !== f);
       renderBatchList();
       refreshBatchButtons();
     });
+    row1.append(nameEl, mkSel(LANG_OPTS, f.lang, 'lang', '识别语言'), mkSel(TARGET_OPTS, f.target, 'target', '翻译目标'), del);
+    const stEl = document.createElement('span');
+    stEl.className = 'st ' + cls;
+    stEl.style.cssText = 'width:100%;text-align:right';
+    stEl.textContent = st;
+    div.append(row1, stEl);
+    div.addEventListener('click', () => { f.sel = !f.sel; div.classList.toggle('sel', f.sel); });
     list.appendChild(div);
   }
 }
@@ -382,7 +412,7 @@ setInterval(async () => {
           const local = batchFiles.find(f => f.name === bf.name);
           if (local) local.state = bf.state;
         }
-        renderBatchList();
+        renderBatchList(true);
         $('batchSummary').textContent = b.total > 0 ? `${b.done + b.failed} / ${b.total} · 失败 ${b.failed}` : '';
         $('batchProgressBar').style.width = `${pct.toFixed(1)}%`;
         $('batchStart').style.display = 'none';

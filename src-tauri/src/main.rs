@@ -161,15 +161,21 @@ fn export_srt(state: State<AppState>) -> Result<String, String> {
         .export_srt()
 }
 
+/// 批量导出的单个文件规格 (每个文件可单独设置识别语言/翻译目标)
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct BatchFileSpec {
+    pub path: String,
+    pub language: Option<String>,
+    pub target: Option<String>,
+}
+
 /// 批量导出: 多个视频依次 识别+翻译+存SRT (后台线程, 与播放器共享模型)
 #[tauri::command]
 fn batch_export(
-    paths: Vec<String>,
-    language: Option<String>,
-    target: String,
+    files: Vec<BatchFileSpec>,
     state: State<AppState>,
 ) -> Result<String, String> {
-    if paths.is_empty() {
+    if files.is_empty() {
         return Err("未选择文件".into());
     }
     if state.batch.running.load(Ordering::SeqCst) {
@@ -177,10 +183,8 @@ fn batch_export(
     }
     let models = Arc::clone(&state.models);
     let batch = Arc::clone(&state.batch);
-    let lang = language;
-    let tgt = target;
-    let n = paths.len();
-    std::thread::spawn(move || run_batch(paths, lang, &tgt, models, batch));
+    let n = files.len();
+    std::thread::spawn(move || run_batch(files, models, batch));
     Ok(format!("批量任务已启动: {} 个文件", n))
 }
 
@@ -321,20 +325,18 @@ fn cancel_download(state: State<AppState>) {
 }
 
 fn run_batch(
-    paths: Vec<String>,
-    language: Option<String>,
-    target: &str,
+    files: Vec<BatchFileSpec>,
     models: Arc<subtitle::ModelCache>,
     batch: Arc<BatchState>,
 ) {
-    let total = paths.len();
+    let total = files.len();
     let (mut done, mut failed) = (0usize, 0usize);
     batch.running.store(true, Ordering::SeqCst);
     batch.cancel.store(false, Ordering::SeqCst);
 
-    fn report(batch: &Arc<BatchState>, running: bool, done: usize, failed: usize, total: usize, msg: &str, files: &[BatchFile]) {
+    fn report(batch: &Arc<BatchState>, running: bool, done: usize, failed: usize, total: usize, msg: &str, rows: &[BatchFile]) {
         if let Ok(mut m) = batch.info.lock() {
-            *m = BatchInfo { running, done, total, failed, message: msg.to_string(), files: files.to_vec() };
+            *m = BatchInfo { running, done, total, failed, message: msg.to_string(), files: rows.to_vec() };
         }
     }
     fn set_file(files: &mut [BatchFile], i: usize, state: &str) {
@@ -343,32 +345,32 @@ fn run_batch(
         }
     }
 
-    let mut files: Vec<BatchFile> = paths
+    let mut rows: Vec<BatchFile> = files
         .iter()
-        .map(|p| {
-            let name = std::path::Path::new(p)
+        .map(|spec| {
+            let name = std::path::Path::new(&spec.path)
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_else(|| p.clone());
+                .unwrap_or_else(|| spec.path.clone());
             BatchFile { name, state: "待处理".into() }
         })
         .collect();
-    report(&batch, true, done, failed, total, "批量任务开始", &files);
+    report(&batch, true, done, failed, total, "批量任务开始", &rows);
 
-    for (i, path) in paths.iter().enumerate() {
+    for (i, spec) in files.iter().enumerate() {
         if batch.cancel.load(Ordering::SeqCst) {
             break;
         }
-        let name = files[i].name.clone();
-        set_file(&mut files, i, "处理中");
-        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &files);
+        let name = rows[i].name.clone();
+        set_file(&mut rows, i, "处理中");
+        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &rows);
         let t0 = std::time::Instant::now();
 
         let mut engine = subtitle::SubtitleEngine::new(Arc::clone(&models));
-        if let Err(e) = engine.start(path, language.as_deref(), target) {
+        if let Err(e) = engine.start(&spec.path, spec.language.as_deref(), spec.target.as_deref().unwrap_or("简体中文")) {
             failed += 1;
-            set_file(&mut files, i, &format!("✗ {}", truncate(&e, 60)));
-            report(&batch, true, done, failed, total, &files[i].state, &files);
+            set_file(&mut rows, i, &format!("✗ {}", truncate(&e, 60)));
+            report(&batch, true, done, failed, total, &rows[i].state, &rows);
             continue;
         }
 
@@ -380,44 +382,44 @@ fn run_batch(
             }
             let st = engine.status();
             if st.current_message.contains("错误") {
-                set_file(&mut files, i, &format!("✗ {}", truncate(&st.current_message, 60)));
+                set_file(&mut rows, i, &format!("✗ {}", truncate(&st.current_message, 60)));
                 break;
             }
             if st.asr_done && (st.total_entries == 0 || st.translated >= st.total_entries) {
                 ok = true;
                 break;
             }
-            set_file(&mut files, i, &truncate(&st.current_message, 40));
-            report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &files);
+            set_file(&mut rows, i, &truncate(&st.current_message, 40));
+            report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, name), &rows);
             std::thread::sleep(Duration::from_secs(1));
         }
 
         if ok {
             // 批量导出: 与源文件同目录同名 (movie.mp4 → movie.srt)
-            let out = std::path::Path::new(path).with_extension("srt");
+            let out = std::path::Path::new(&spec.path).with_extension("srt");
             match engine.export_srt_as(&out.to_string_lossy()) {
                 Ok(p) => {
                     done += 1;
                     let n = engine.status().total_entries;
-                    set_file(&mut files, i, &format!("✓ {}秒, {}条 → {}", t0.elapsed().as_secs(), n, p));
+                    set_file(&mut rows, i, &format!("✓ {}秒, {}条 → {}", t0.elapsed().as_secs(), n, p));
                 }
                 Err(e) => {
                     failed += 1;
-                    set_file(&mut files, i, &format!("✗ 导出失败 ({})", truncate(&e, 50)));
+                    set_file(&mut rows, i, &format!("✗ 导出失败 ({})", truncate(&e, 50)));
                 }
             }
         } else if batch.cancel.load(Ordering::SeqCst) {
             engine.stop();
-            set_file(&mut files, i, "已取消");
+            set_file(&mut rows, i, "已取消");
             break;
         }
         engine.stop();
-        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, files[i].state), &files);
+        report(&batch, true, done, failed, total, &format!("[{}/{}] {}", i + 1, total, rows[i].state), &rows);
     }
 
     let cancelled = batch.cancel.load(Ordering::SeqCst);
     if cancelled {
-        for f in files.iter_mut() {
+        for f in rows.iter_mut() {
             if f.state == "待处理" {
                 f.state = "已取消".into();
             }
@@ -428,7 +430,7 @@ fn run_batch(
     } else {
         format!("✓ 批量完成: 成功 {}, 失败 {}", done, failed)
     };
-    report(&batch, false, done, failed, total, &msg, &files);
+    report(&batch, false, done, failed, total, &msg, &rows);
     batch.running.store(false, Ordering::SeqCst);
 }
 

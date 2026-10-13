@@ -353,3 +353,15 @@ select option, select optgroup {
 .pl-item .del { color: var(--text-dim); visibility: hidden; cursor: pointer; padding: 0 4px; }
 .pl-item:hover .del { visibility: visible; }
 .pl-item .del:hover { color: #e06c60; }
+
+/* 批量行内迷你语言选择器 */
+.batch-list .bf select.mini {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  padding: 1px 2px;
+  width: 64px;
+  flex: none;
+}
