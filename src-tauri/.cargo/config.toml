@@ -3,3 +3,7 @@
 # 允许重复定义(先到先得)。两边 ggml 版本相近且冲突符号均为稳定 API,
 # 已在冒烟测试中验证两个引擎可在同一进程正确工作。
 rustflags = ["-C", "link-arg=-Wl,--allow-multiple-definition"]
+
+[target.x86_64-pc-windows-msvc]
+# MSVC link.exe 的等价参数: 允许重复符号 (LNK2005/LNK1169)
+rustflags = ["-C", "link-arg=/FORCE:MULTIPLE"]
