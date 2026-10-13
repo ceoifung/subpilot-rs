@@ -130,15 +130,21 @@ function storageSet(k, v) {
 }
 void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
 
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+
 // ===== 加载视频 =====
 async function loadVideo(path) {
   video.dataset.path = path;
   let src;
-  try {
-    src = await invoke('get_media_url', { path });
-  } catch (e) {
-    statusText.textContent = `⚠ ${e}`;
-    return;
+  if (IS_ANDROID) {
+    src = convertFileSrc(path);  // Android WebView(Chromium) 的 asset 协议可用, 不走媒体服务器
+  } else {
+    try {
+      src = await invoke('get_media_url', { path });
+    } catch (e) {
+      statusText.textContent = `⚠ ${e}`;
+      return;
+    }
   }
   video.src = src;
   video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
@@ -468,12 +474,34 @@ document.addEventListener('keydown', e => {
 // ===== 播放列表 (右侧隐藏面板, 后端 JSON 文件持久化) =====
 const playlistPanel = $('playlistPanel');
 
-function renderPlaylist(l) {
+function renderPlaylist(l, device = []) {
   $('plCount').textContent = l.length ? `${l.length}` : '';
   const el = $('plList');
   el.innerHTML = '';
+  if (IS_ANDROID && device.length) {
+    const head = document.createElement('div');
+    head.className = 'pl-empty';
+    head.style.textAlign = 'left';
+    head.textContent = '📱 本机视频 (拷入 Movies 目录)';
+    el.appendChild(head);
+    for (const p of device) {
+      const div = document.createElement('div');
+      div.className = 'pl-item';
+      div.innerHTML = `<span class="name">${esc(p.split('/').pop())}</span>`;
+      div.addEventListener('click', () => loadVideo(p));
+      el.appendChild(div);
+    }
+    const sep = document.createElement('div');
+    sep.className = 'pl-empty';
+    sep.style.textAlign = 'left';
+    sep.textContent = '🕘 播放记录';
+    el.appendChild(sep);
+  }
   if (!l.length) {
-    el.innerHTML = '<div class="pl-empty">暂无播放记录<br/>打开或拖入视频后自动添加</div>';
+    const empty = document.createElement('div');
+    empty.className = 'pl-empty';
+    empty.textContent = '暂无播放记录';
+    el.appendChild(empty);
     return;
   }
   for (const e of l) {
@@ -496,7 +524,11 @@ async function addToPlaylist(path) {
 
 $('btnPlaylist').addEventListener('click', async () => {
   playlistPanel.classList.toggle('open');
-  try { renderPlaylist(await invoke('get_playlist')); } catch (e) { /* 忽略 */ }
+  let device = [];
+  if (IS_ANDROID) {
+    try { device = await invoke('list_device_videos'); } catch (e) { /* 忽略 */ }
+  }
+  try { renderPlaylist(await invoke('get_playlist'), device); } catch (e) { /* 忽略 */ }
 });
 $('plHide').addEventListener('click', () => playlistPanel.classList.remove('open'));
 $('plClear').addEventListener('click', async () => {

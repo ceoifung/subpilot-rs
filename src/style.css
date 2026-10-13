@@ -365,3 +365,13 @@ select option, select optgroup {
   width: 64px;
   flex: none;
 }
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 720px) {
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+  .topbar .logo { font-size: 14px; }
+  .playlist-panel { width: 100%; }
+  .batch-panel { width: 100vw; max-width: 100vw; height: 85vh; }
+  .controls { flex-wrap: wrap; }
+  .subtitle-overlay { font-size: 15px; }
+}

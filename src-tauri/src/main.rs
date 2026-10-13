@@ -65,6 +65,18 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Android: 模型放在应用私有目录 (分区存储), 复用权威环境变量机制
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager;
+                if let Ok(dir) = app.path().app_data_dir() {
+                    std::env::set_var("SUBPILOT_MODELS_DIR", dir.join("models"));
+                }
+            }
+            let _ = app;
+            Ok(())
+        })
         .manage(AppState {
             engine: Mutex::new(subtitle::SubtitleEngine::new(Arc::clone(&models))),
             models,
@@ -93,6 +105,7 @@ fn main() {
             get_model_status,
             download_models,
             cancel_download,
+            list_device_videos,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
@@ -310,6 +323,45 @@ fn playlist_clear() -> Result<Vec<PlaylistEntry>, String> {
 // ============================================================
 // 模型下载引导
 // ============================================================
+
+/// Android: 扫描应用媒体目录的视频 (分区存储下应用目录可直接读; 用户用文件管理器把视频拷入
+/// /storage/emulated/0/Android/data/com.subpilot.app/files/Movies/)
+#[tauri::command]
+fn list_device_videos() -> Vec<String> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(d) = std::env::var("SUBPILOT_MEDIA_DIR") {
+        dirs.push(d.into());
+    }
+    dirs.push(std::path::PathBuf::from(
+        "/storage/emulated/0/Android/data/com.subpilot.app/files/Movies",
+    ));
+    dirs.push(std::path::PathBuf::from(
+        "/sdcard/Android/data/com.subpilot.app/files/Movies",
+    ));
+
+    const EXTS: [&str; 8] = ["mp4", "mkv", "webm", "mov", "avi", "ts", "m4v", "flv"];
+    let mut out = Vec::new();
+    for dir in dirs {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|x| x.to_str())
+                        .map(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
+                        .unwrap_or(false)
+                {
+                    out.push(p.to_string_lossy().to_string());
+                }
+            }
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    out.sort();
+    out
+}
 
 /// 各模型状态 (缺失/下载中/进度)
 #[tauri::command]
