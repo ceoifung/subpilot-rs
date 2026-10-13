@@ -34,6 +34,7 @@ impl TranslateEngine {
         }
 
         let backend = LlamaBackend::init().map_err(|e| format!("llama 初始化失败: {:?}", e))?;
+        // 翻译始终 CPU (与 Python 版一致: 显存留给识别/视频解码, CPU 翻译追得上播放)
         let model = LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default())
             .map_err(|e| format!("模型加载失败: {:?}", e))?;
 

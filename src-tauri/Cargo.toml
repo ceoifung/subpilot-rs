@@ -3,6 +3,11 @@ name = "subpilot"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# GPU 版构建: npx tauri build -- --features cuda
+# 与 Python 版策略一致: 识别(whisper)走 GPU 提速数倍, 翻译(llama)留 CPU 保证播放流畅
+cuda = ["whisper-rs/cuda"]
+
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
