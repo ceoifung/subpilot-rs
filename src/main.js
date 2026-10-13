@@ -138,7 +138,7 @@ void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
 // ===== 加载视频 =====
 async function loadVideo(path) {
   if (IS_ANDROID && String(path).startsWith('content:')) {
-    statusText.textContent = '⚠ 系统选择器的文件无法直接读取, 请把视频拷入应用 Movies 目录后从列表打开';
+    statusText.textContent = '未找到视频 — 请授权媒体权限, 或把视频放入 下载/Movies 目录';
     return;
   }
   video.dataset.path = path;
@@ -599,7 +599,7 @@ function setupMobilePlayer() {
     try { device = await invoke('list_device_videos'); } catch (e) { /* 忽略 */ }
     try { renderPlaylist(await invoke('get_playlist'), device); } catch (e) { /* 忽略 */ }
     if (!device.length) {
-      statusText.textContent = '把视频拷到 Android/data/com.subpilot.app/files/Movies/ 后点刷新';
+      statusText.textContent = '未找到视频 — 请授权媒体权限, 或把视频放入 下载/Movies 目录';
     }
   };
   $('mobileOpen').addEventListener('click', openInAppList);
