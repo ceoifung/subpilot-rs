@@ -222,17 +222,24 @@ fn main() {
         for d in &header_dirs {
             walk(d, &mut syms);
         }
-        let mut count = 0;
+        // 生成重定义头文件 (3150 个 -D 会超系统命令行长度限制, 改用单文件 -include)
+        let defile = std::env::var("OUT_DIR").unwrap_or_else(|_| "/tmp".into());
+        let defile = std::path::Path::new(&defile).join("wsp_symols.h");
+        let mut defcontent = String::from("// SubPilot 自动生成: ggml 符号隔离重定义\n");
         for s in &syms {
-            let from = s.as_str();
-            let to = format!("wsp_{}", s);
-            config.cflag(format!("-D{}={}", from, to));
-            config.cxxflag(format!("-D{}={}", from, to));
-            count += 1;
+            defcontent.push_str(&format!("#define {} wsp_{}\n", s, s));
         }
-        // C++ 命名空间 ggml (ggml-cpu/ggml-badv 内部类的 mangled name 一并隔离)
-        config.cxxflag("-Dggml=wsp_ns_ggml");
-        println!("cargo:warning=whisper ggml 符号隔离: {} 个符号 + 命名空间", count);
+        defcontent.push_str("#define ggml wsp_ns_ggml\n");
+        std::fs::write(&defile, &defcontent)
+            .expect("写入符号重定义头文件失败");
+        let defile_str = defile.to_str().expect("路径编码失败");
+        config.cflag(format!("-include {}", defile_str));
+        config.cxxflag(format!("-include {}", defile_str));
+        println!(
+            "cargo:warning=whisper ggml 符号隔离: {} 个符号 + 命名空间 (via {})",
+            syms.len(),
+            defile_str
+        );
     }
     // ==== SubPilot 补丁结束 ====
 
