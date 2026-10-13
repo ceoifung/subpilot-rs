@@ -74,7 +74,13 @@ pub fn run() {
                 use tauri::Manager;
                 if let Ok(dir) = app.path().app_data_dir() {
                     std::env::set_var("SUBPILOT_MODELS_DIR", dir.join("models"));
+                    // 应用自建媒体目录(内部): 属主为应用, adb 可推文件进来且应用可读
+                    let _ = std::fs::create_dir_all(dir.join("Movies"));
                 }
+                // 外部媒体目录: 必须由应用创建(adb/shell 建的目录属主是 shell, 应用会被拒)
+                let _ = std::fs::create_dir_all(
+                    "/storage/emulated/0/Android/data/com.subpilot.app/files/Movies",
+                );
             }
             let _ = app;
             Ok(())
@@ -334,6 +340,9 @@ fn list_device_videos() -> Vec<String> {
     if let Ok(d) = std::env::var("SUBPILOT_MEDIA_DIR") {
         dirs.push(d.into());
     }
+    dirs.push(std::path::PathBuf::from(
+        "/data/data/com.subpilot.app/files/Movies",
+    ));
     dirs.push(std::path::PathBuf::from(
         "/storage/emulated/0/Android/data/com.subpilot.app/files/Movies",
     ));
