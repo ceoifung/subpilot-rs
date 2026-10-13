@@ -591,7 +591,7 @@ function setupMobilePlayer() {
   $('btnPlay').setAttribute('aria-label', '播放或暂停');
   $('btnMute').setAttribute('aria-label', '切换静音');
   $('seekBar').setAttribute('aria-label', '播放进度');
-  $('mobileOpen').addEventListener('click', async () => {
+  const openInAppList = async () => {
     // Android 系统选择器返回 content:// URI, 后端 File::open 无法使用;
     // 改为本机视频列表(应用 Movies 目录, 分区存储内可直读)
     playlistPanel.classList.add('open');
@@ -601,7 +601,13 @@ function setupMobilePlayer() {
     if (!device.length) {
       statusText.textContent = '把视频拷到 Android/data/com.subpilot.app/files/Movies/ 后点刷新';
     }
-  });
+  };
+  $('mobileOpen').addEventListener('click', openInAppList);
+  // 顶栏旧打开按钮防御性重定向(克隆节点剥离旧监听器, 替换系统选择器行为)
+  const oldBtn = $('btnOpen');
+  const newBtn = oldBtn.cloneNode(true);
+  oldBtn.replaceWith(newBtn);
+  newBtn.addEventListener('click', e => { e.preventDefault(); openInAppList(); });
   $('btnMore').addEventListener('click', () => settings.showModal());
   $('mobileSettingsClose').addEventListener('click', () => settings.close());
   settings.addEventListener('click', e => {

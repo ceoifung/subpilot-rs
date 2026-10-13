@@ -458,3 +458,6 @@ select option, select optgroup {
 @media (prefers-reduced-motion: reduce) {
   .mobile-ui *, .mobile-ui *::after { transition: none !important; }
 }
+
+/* 移动端: 隐藏顶栏旧打开按钮(系统选择器入口), 用底部"选择视频"代替 */
+.mobile-ui #btnOpen { display: none; }
