@@ -372,12 +372,16 @@ function refreshBatchButtons() {
 
 // ===== 字幕更新 (防 invoke 风暴: 上一帧未返回则跳过) =====
 let subBusy = false;
+let lastSubKey = '';
 async function updateSubtitle() {
   if (!video.src || subBusy) return;
   subBusy = true;
   const t = video.currentTime - subDelay;
   try {
     const sub = await invoke('get_subtitle_at', { timeSec: t });
+    const key = sub ? `${sub.start}|${sub.orig}|${sub.zh}` : '';
+    if (key === lastSubKey) return;
+    lastSubKey = key;
     if (sub) {
       subOrig.textContent = bilingual ? (sub.orig || '') : '';
       subZh.textContent = sub.zh || '⟳ 翻译中…';

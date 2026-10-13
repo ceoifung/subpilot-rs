@@ -684,6 +684,9 @@ fn run_asr(
 
     set_msg(status, "开始识别(追赶播放进度)...");
     let mut start_from = 0.0f64;
+    // seek/启动后的第一块用小块: 新位置字幕几秒内可出 (对齐 Python 版流式响应性),
+    // 之后恢复大块保证识别质量
+    let mut first_chunk = true;
     loop {
         if !running.load(Ordering::SeqCst) {
             return Ok(());
@@ -693,6 +696,7 @@ fn run_asr(
         let req = restart.lock().ok().and_then(|mut r| r.take());
         if let Some(r) = req {
             start_from = r;
+            first_chunk = true;
             if let Ok(mut s) = store.lock() {
                 s.asr_done = false;
             }
@@ -712,7 +716,9 @@ fn run_asr(
             continue;
         }
 
-        let chunk_end = (start_from + ASR_CHUNK_SEC).min(total_sec);
+        let chunk_len = if first_chunk { 20.0 } else { ASR_CHUNK_SEC };
+        let chunk_end = (start_from + chunk_len).min(total_sec);
+        first_chunk = false;
         let segs = whisper.transcribe_clip(
             &samples,
             start_from,
