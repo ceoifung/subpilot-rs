@@ -33,10 +33,12 @@ clean_stale() {
 case "$MODE" in
   check)
     clean_stale
+    cd src-tauri
     cargo ndk -t arm64-v8a --platform 24 check 2>&1 | tee "$LOG"
     ;;
   build)
     clean_stale
+    cd src-tauri
     cargo ndk -t arm64-v8a --platform 24 build 2>&1 | tee "$LOG"
     ;;
   apk)
