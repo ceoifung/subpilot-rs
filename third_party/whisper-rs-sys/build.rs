@@ -205,7 +205,7 @@ fn main() {
                     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                     if path.is_dir() {
                         walk(&path, syms);
-                    } else if name.ends_with(".h") {
+                    } else if name.ends_with(".h") || name.ends_with(".c") || name.ends_with(".cpp") || name.ends_with(".hpp") {
                         if let Ok(txt) = std::fs::read_to_string(&path) {
                             for tok in txt.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
                                 if (tok.starts_with("ggml_") || tok.starts_with("gguf_"))
