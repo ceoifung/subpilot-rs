@@ -17,6 +17,11 @@ use regex::Regex;
 /// ASR 分块大小: 越小 seek 响应越快, 但块边界切词风险越大
 const ASR_CHUNK_SEC: f64 = 60.0;
 
+/// 全局 ML 互斥: whisper.cpp 与 llama.cpp 各内嵌一份 ggml, 同进程并发推理会
+/// 相互踩踏底层状态 (Android 上 FORTIFY 检出 destroyed mutex → 闪退)。
+/// 识别与翻译的 C++ 推理 + 模型加载永不并发, 以正确性优先。
+static ML_LOCK: Mutex<()> = Mutex::new(());
+
 // ============================================================
 // 数据结构
 // ============================================================
@@ -690,7 +695,10 @@ fn run_asr(
     let total_sec = samples.len() as f64 / 16000.0;
 
     set_msg(status, "识别引擎加载中...");
-    let whisper = models.get_whisper()?;
+    let whisper = {
+        let _ml = ML_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        models.get_whisper()?
+    };
     let params = WhisperParams {
         language: lang.clone(),
     };
@@ -736,12 +744,15 @@ fn run_asr(
         let chunk_len = if first_chunk { 20.0 } else { ASR_CHUNK_SEC };
         let chunk_end = (start_from + chunk_len).min(total_sec);
         first_chunk = false;
-        let segs = whisper.transcribe_clip(
-            &samples,
-            start_from,
-            chunk_end,
-            &params,
-        )?;
+        let segs = {
+            let _ml = ML_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            whisper.transcribe_clip(
+                &samples,
+                start_from,
+                chunk_end,
+                &params,
+            )?
+        };
 
         {
             let mut s = store.lock().map_err(|e| e.to_string())?;
@@ -812,7 +823,11 @@ fn run_translation(
         // 懒加载翻译模型 (无预载时兜底)
         if llm.is_none() {
             set_msg(status, "翻译模型加载中...");
-            llm = Some(models.get_translate()?);
+            let t = {
+                let _ml = ML_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                models.get_translate()?
+            };
+            llm = Some(t);
         }
         let llm = llm.as_ref().unwrap();
 
@@ -823,7 +838,10 @@ fn run_translation(
             .unwrap_or_default();
 
         set_msg(status, &format!("翻译 {} 条...", batch.len()));
-        let result = llm.lock().map_err(|e| e.to_string())?.translate_batch(&batch, &ctx, target);
+        let result = {
+            let _ml = ML_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            llm.lock().map_err(|e| e.to_string())?.translate_batch(&batch, &ctx, target)
+        };
 
         match result {
             Ok(translations) => {
