@@ -196,10 +196,8 @@ fn main() {
     {
         use std::collections::BTreeSet;
         let mut syms: BTreeSet<String> = BTreeSet::new();
-        let header_dirs = [
-            whisper_root.join("ggml/include"),
-            whisper_root.join("src"),
-        ];
+        // 整棵树扫 .h: 覆盖 ggml/include + ggml/src(ggml-impl.h 等内部声明) + src
+        let header_dirs = [whisper_root.clone()];
         fn walk(p: &std::path::Path, syms: &mut BTreeSet<String>) {
             if let Ok(rd) = std::fs::read_dir(p) {
                 for e in rd.flatten() {
