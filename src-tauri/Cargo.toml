@@ -33,3 +33,8 @@ llama-cpp-2 = "0.1.159"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+# SubPilot 补丁: whisper-rs-sys 本地 fork — ggml 符号加 wsp_ 前缀与 llama.cpp 的 ggml 隔离
+# (同进程双 ggml 符号互串是 Android 崩溃总病根, 见 third_party/whisper-rs-sys/build.rs 注释)
+[patch.crates-io]
+whisper-rs-sys = { path = "../third_party/whisper-rs-sys" }
