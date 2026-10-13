@@ -3,10 +3,16 @@ name = "subpilot"
 version = "0.1.2"
 edition = "2021"
 
+[lib]
+name = "subpilot_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [features]
 # GPU 版构建: npx tauri build -- --features cuda
 # whisper 识别恒走 GPU; llama 翻译运行时自适应(剩余显存≥10GB才卸载, 否则留 CPU)
 cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
+# Android GPU 版：由 scripts/build-android.sh apk-vulkan 配置交叉编译依赖。
+vulkan = ["dep:whisper-vulkan-sys", "llama-cpp-2/vulkan"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android 无系统 ffmpeg: 纯 Rust 音轨抽取 (解复用+解码 mp4/mkv/webm 音轨)
@@ -20,6 +26,9 @@ serde_json = "1"
 regex = "1"
 ureq = "2"
 whisper-rs = "0.16.0"
+# whisper-rs 0.16 的 vulkan 辅助模块引用了 ggml 已删除的设备查询 API。
+# 直接启用同一 sys 依赖的后端，context 的 use_gpu 由应用显式设置。
+whisper-vulkan-sys = { package = "whisper-rs-sys", version = "=0.15.0", optional = true, features = ["vulkan"] }
 llama-cpp-2 = "0.1.159"
 
 [build-dependencies]

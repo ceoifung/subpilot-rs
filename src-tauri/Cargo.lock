@@ -3229,6 +3229,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "ureq",
  "whisper-rs",
+ "whisper-rs-sys",
 ]
 
 [[package]]

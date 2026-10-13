@@ -12,6 +12,7 @@ const seekBar = $('seekBar');
 const timeLabel = $('timeLabel');
 const statusText = $('statusText');
 const statusBar = $('statusBar');
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
 
 // ===== 状态 =====
 let subDelay = 0;        // 字幕同步偏移(秒, 正=延后)
@@ -26,6 +27,7 @@ invoke('preload_models').catch(() => {});
 const modelOverlay = $('modelOverlay');
 let modelsReady = false;   // 后端确认过模型齐全才置 true
 let modelChecked = false;  // 是否成功拿到过一次状态
+let modelDismissed = false;
 
 async function checkModels() {
   try {
@@ -38,7 +40,7 @@ async function checkModels() {
       modelOverlay.style.display = 'none';
     } else {
       renderModels(st);
-      modelOverlay.style.display = 'flex';
+      if (!modelDismissed) modelOverlay.style.display = 'flex';
     }
   } catch (e) { /* 调用失败保持未知, 轮询会重试 */ }
 }
@@ -92,7 +94,10 @@ $('modelDownload').addEventListener('click', async () => {
   await checkModels();
   btn.disabled = false;
 });
-$('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
+$('modelClose').addEventListener('click', () => {
+  modelDismissed = true;
+  modelOverlay.style.display = 'none';
+});
 
 // 启动检查 + 持续轮询 (未确认前不放弃; 面板可见时刷新进度)
 checkModels();
@@ -130,8 +135,6 @@ function storageSet(k, v) {
 }
 void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
 
-const IS_ANDROID = /Android/i.test(navigator.userAgent);
-
 // ===== 加载视频 =====
 async function loadVideo(path) {
   video.dataset.path = path;
@@ -167,6 +170,7 @@ async function loadVideo(path) {
     statusText.textContent = `⚠ ${e}`;
     // 引擎报找不到模型 → 弹下载面板
     if (String(e).includes('找不到')) {
+      modelDismissed = false;
       modelChecked = false;
       modelsReady = false;
       checkModels();
@@ -565,3 +569,73 @@ window.__sp = {
     modelOverlay.style.display = 'flex';
   },
 };
+
+// Android 使用独立的播放器交互，复用原有设置控件及事件处理。
+if (IS_ANDROID) setupMobilePlayer();
+
+function setupMobilePlayer() {
+  document.body.classList.add('mobile-ui');
+  statusText.textContent = '选择视频开始 · 模型下载后离线可用';
+  const settings = $('mobileSettings');
+  $('mobileLanguage').append($('langSelect'));
+  $('mobileTarget').append($('targetSelect'));
+  $('mobileBilingual').append($('bilingual').closest('label'));
+  $('mobileSync').append($('btnSyncEarly'), $('syncLabel'), $('btnSyncLate'));
+  $('mobileActions').append($('btnExport'), $('btnBatch'));
+  $('btnBack').textContent = '−10';
+  $('btnFwd').textContent = '+10';
+  $('btnPlay').setAttribute('aria-label', '播放或暂停');
+  $('btnMute').setAttribute('aria-label', '切换静音');
+  $('seekBar').setAttribute('aria-label', '播放进度');
+  $('mobileOpen').addEventListener('click', () => $('btnOpen').click());
+  $('btnMore').addEventListener('click', () => settings.showModal());
+  $('mobileSettingsClose').addEventListener('click', () => settings.close());
+  settings.addEventListener('click', e => {
+    if (e.target !== settings) return;
+    const r = settings.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) settings.close();
+  });
+  for (const id of ['btnExport', 'btnBatch', 'mobileModels']) {
+    $(id).addEventListener('click', () => settings.close());
+  }
+  $('mobileModels').addEventListener('click', () => {
+    modelDismissed = false;
+    invoke('get_model_status').then(st => {
+      renderModels(st);
+      modelOverlay.style.display = 'flex';
+    }).catch(() => {});
+  });
+
+  const scrim = $('playlistScrim');
+  new MutationObserver(() => {
+    scrim.hidden = !playlistPanel.classList.contains('open');
+    showControls();
+  }).observe(playlistPanel, { attributes: true, attributeFilter: ['class'] });
+  scrim.addEventListener('click', () => $('plHide').click());
+  $('plList').addEventListener('click', e => {
+    if (e.target.closest('.pl-item') && !e.target.closest('.del')) $('plHide').click();
+  });
+
+  let hideTimer;
+  function showControls() {
+    clearTimeout(hideTimer);
+    document.body.classList.remove('chrome-hidden');
+    if (!video.paused) hideTimer = setTimeout(() => {
+      if (seeking || settings.open || playlistPanel.classList.contains('open') ||
+          modelOverlay.style.display !== 'none' || batchOverlay.style.display !== 'none' ||
+          document.querySelector('.topbar :focus-visible, .controls :focus-visible')) return;
+      document.body.classList.add('chrome-hidden');
+    }, 3500);
+  }
+  $('videoArea').addEventListener('click', e => {
+    if (e.target.closest('button') || video.paused) return;
+    if (document.body.classList.contains('chrome-hidden')) showControls();
+    else { clearTimeout(hideTimer); document.body.classList.add('chrome-hidden'); }
+  });
+  for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, showControls);
+  for (const el of [document.querySelector('.topbar'), document.querySelector('.controls')]) {
+    el.addEventListener('pointerdown', showControls);
+    el.addEventListener('focusout', showControls);
+  }
+  settings.addEventListener('close', showControls);
+}

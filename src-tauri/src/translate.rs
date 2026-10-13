@@ -65,8 +65,20 @@ impl TranslateEngine {
                 eprintln!("[SubPilot] 剩余显存 {:.1}GB < 10GB, 翻译留在 CPU", free);
             }
         }
-        let model = LlamaModel::load_from_file(&backend, model_path, &model_params)
-            .map_err(|e| format!("模型加载失败: {:?}", e))?;
+        #[cfg(feature = "vulkan")]
+        {
+            // 两个引擎共享手机内存，先部分卸载，为识别与视频解码留余量。
+            let layers = if backend.supports_gpu_offload() { 16 } else { 0 };
+            eprintln!("[SubPilot] Vulkan 翻译请求卸载 {layers} 层；实际后端见 ggml 日志");
+            model_params = model_params.with_n_gpu_layers(layers);
+        }
+        let result = LlamaModel::load_from_file(&backend, model_path, &model_params);
+        #[cfg(feature = "vulkan")]
+        let result = result.or_else(|e| {
+            eprintln!("[SubPilot] Vulkan 翻译加载失败: {e:?}; 尝试 CPU");
+            LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default().with_n_gpu_layers(0))
+        });
+        let model = result.map_err(|e| format!("模型加载失败: {:?}", e))?;
 
         Ok(Self {
             backend,

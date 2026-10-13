@@ -7,3 +7,12 @@ rustflags = ["-C", "link-arg=-Wl,--allow-multiple-definition"]
 [target.x86_64-pc-windows-msvc]
 # MSVC link.exe 的等价参数: 允许重复符号 (LNK2005/LNK1169)
 rustflags = ["-C", "link-arg=/FORCE:MULTIPLE"]
+
+# Android 的 ggml 链接选项由 build.rs 发出，避免被 Tauri/Gradle 的
+# CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS 覆盖。
+
+# Android 交叉编译: 供 scripts/android-toolchain.cmake 读取的环境变量。
+# export 本身不会设置 NDK 的 CMake 变量，必须通过包装工具链转换。
+[env]
+ANDROID_ABI = { value = "arm64-v8a", force = true }
+ANDROID_PLATFORM = { value = "android-24", force = true }

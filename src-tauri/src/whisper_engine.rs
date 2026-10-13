@@ -29,11 +29,20 @@ impl WhisperEngine {
         if !model_path.exists() {
             return Err(format!("模型不存在: {}", model_path.display()));
         }
-        let context = WhisperContext::new_with_params(
+        let mut context_params = WhisperContextParameters::default();
+        if cfg!(feature = "vulkan") { context_params.use_gpu(true); }
+        let result = WhisperContext::new_with_params(
             model_path.to_str().unwrap(),
-            WhisperContextParameters::default(),
-        )
-        .map_err(|e| format!("Whisper 模型加载失败: {:?}", e))?;
+            context_params,
+        );
+        #[cfg(feature = "vulkan")]
+        let result = result.or_else(|e| {
+            eprintln!("[SubPilot] Whisper Vulkan 加载失败: {e:?}; 尝试 CPU");
+            let mut params = WhisperContextParameters::default();
+            params.use_gpu(false);
+            WhisperContext::new_with_params(model_path.to_str().unwrap(), params)
+        });
+        let context = result.map_err(|e| format!("Whisper 模型加载失败: {:?}", e))?;
 
         Ok(Self { context })
     }

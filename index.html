@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SubPilot</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
@@ -32,17 +32,23 @@
       <button id="btnBatch" title="批量导出">📦 批量</button>
       <button id="btnExport" title="导出SRT">💾 导出</button>
       <button id="btnPlaylist" title="播放列表">📋 列表</button>
+      <button id="btnMore" class="mobile-only" aria-haspopup="dialog" aria-label="播放设置">⚙ 设置</button>
     </header>
 
     <!-- 视频区 -->
     <main id="videoArea" class="video-area">
-      <video id="video" class="video-player"></video>
+      <video id="video" class="video-player" playsinline></video>
       <div id="subtitleOverlay" class="subtitle-overlay">
         <div id="subOrig" class="sub-orig"></div>
         <div id="subZh" class="sub-zh"></div>
       </div>
       <div id="dropHint" class="drop-hint">
-        拖入视频文件<br/>或点击「打开」选择
+        <span class="desktop-hint">拖入视频文件<br/>或点击「打开」选择</span>
+        <div class="mobile-only mobile-welcome">
+          <strong>让每一段视频，都听得懂</strong>
+          <span>本地播放 · AI 双语字幕</span>
+          <button id="mobileOpen">＋ 选择视频</button>
+        </div>
       </div>
     </main>
 
@@ -66,6 +72,20 @@
       <span id="statusText">就绪 · 拖入视频开始</span>
       <div id="statusProgress" class="status-progress"></div>
     </div>
+
+    <dialog id="mobileSettings" class="mobile-sheet" aria-labelledby="mobileSettingsTitle">
+      <div class="mobile-sheet-head"><strong id="mobileSettingsTitle">播放设置</strong><button id="mobileSettingsClose" aria-label="关闭设置">✕</button></div>
+      <div class="mobile-sheet-body">
+        <label class="mobile-field" id="mobileLanguage">识别语言</label>
+        <label class="mobile-field" id="mobileTarget">翻译成</label>
+        <div id="mobileBilingual" class="mobile-field"></div>
+        <div class="mobile-field">字幕同步<div id="mobileSync" class="mobile-sync"></div></div>
+        <div id="mobileActions" class="mobile-actions"></div>
+        <button id="mobileModels">管理离线模型</button>
+        <p class="mobile-note">视频和字幕在本机处理。音量使用手机音量键调节。</p>
+      </div>
+    </dialog>
+    <button id="playlistScrim" class="mobile-only playlist-scrim" aria-label="关闭播放列表" hidden></button>
 
     <!-- 模型下载引导 (缺模型时显示) -->
     <div id="modelOverlay" class="batch-overlay" style="display:none">

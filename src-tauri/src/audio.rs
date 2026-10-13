@@ -1,7 +1,9 @@
 // 音频处理: 从视频提取 16kHz 单声道 WAV (ffmpeg), 解析为 f32 采样
 
+#[cfg(not(target_os = "android"))]
 use crate::paths;
 use std::path::Path;
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 
 /// 提取音频为 16kHz mono f32 采样 (whisper 输入格式)
@@ -73,7 +75,6 @@ pub fn extract_audio_16k(video_path: &str, cache_dir: &Path) -> Result<Vec<f32>,
 #[cfg(target_os = "android")]
 fn extract_symphonia(video_path: &str) -> Result<Vec<f32>, String> {
     use std::fs::File;
-    use std::io::BufReader;
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::formats::FormatOptions;
@@ -82,7 +83,7 @@ fn extract_symphonia(video_path: &str) -> Result<Vec<f32>, String> {
     use symphonia::core::probe::Hint;
 
     let file = File::open(video_path).map_err(|e| format!("打开文件失败: {}", e))?;
-    let mss = MediaSourceStream::new(Box::new(BufReader::new(file)), Default::default());
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(video_path).extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -122,7 +123,6 @@ fn extract_symphonia(video_path: &str) -> Result<Vec<f32>, String> {
         match decoder.decode(&packet) {
             Ok(decoded) => {
                 let spec = *decoded.spec();
-                let frames = decoded.capacity() as usize;
                 let sb = buf.get_or_insert_with(|| SampleBuffer::<i16>::new(decoded.capacity() as u64, spec));
                 sb.copy_interleaved_ref(decoded);
                 let interleaved = sb.samples();
@@ -137,7 +137,6 @@ fn extract_symphonia(video_path: &str) -> Result<Vec<f32>, String> {
             Err(symphonia::core::errors::Error::DecodeError(_)) => continue, // 跳过坏包
             Err(_) => break,
         }
-        let _ = frames;
     }
 
     // 线性重采样到 16k (whisper 输入; 线性插值对 ASR 足够)
