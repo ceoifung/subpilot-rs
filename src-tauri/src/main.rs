@@ -91,6 +91,7 @@ fn main() {
             playlist_clear,
             get_model_status,
             download_models,
+            cancel_download,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
@@ -311,6 +312,12 @@ fn download_models(state: State<AppState>) -> Result<String, String> {
     }
     models::start_download(&state.download);
     Ok("下载已开始".into())
+}
+
+/// 取消模型下载 (已下载部分保留, 下次续传)
+#[tauri::command]
+fn cancel_download(state: State<AppState>) {
+    models::cancel_download(&state.download);
 }
 
 fn run_batch(

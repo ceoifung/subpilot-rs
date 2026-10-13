@@ -66,12 +66,32 @@ function renderModels(st) {
     list.appendChild(row);
   }
   const btn = $('modelDownload');
-  btn.textContent = anyDownloading ? '下载中…' : '⬇ 开始下载';
-  btn.disabled = anyDownloading;
-  btn.style.opacity = anyDownloading ? 0.5 : 1;
+  btn.textContent = anyDownloading ? '✕ 取消下载' : '⬇ 开始下载';
+  btn.disabled = false;
+  btn.dataset.mode = anyDownloading ? 'cancel' : 'start';
 }
 
-$('modelDownload').addEventListener('click', () => invoke('download_models').catch(e => statusText.textContent = `⚠ ${e}`));
+$('modelDownload').addEventListener('click', async () => {
+  const btn = $('modelDownload');
+  if (btn.dataset.mode === 'cancel') {
+    btn.disabled = true;
+    btn.textContent = '取消中…';
+    invoke('cancel_download').catch(() => {});
+    await new Promise(r => setTimeout(r, 600));
+    await checkModels();
+    return;
+  }
+  // 立即反馈, 不等 1.2s 轮询
+  btn.disabled = true;
+  btn.textContent = '启动中…';
+  try {
+    await invoke('download_models');
+  } catch (e) {
+    statusText.textContent = `⚠ ${e}`;
+  }
+  await checkModels();
+  btn.disabled = false;
+});
 $('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
 
 // 启动检查 + 持续轮询 (未确认前不放弃; 面板可见时刷新进度)
