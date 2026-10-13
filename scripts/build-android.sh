@@ -28,8 +28,8 @@ echo "==> 并行度:   $CMAKE_BUILD_PARALLEL_LEVEL"
 
 # 清掉两个 C++ 库的 CMake 缓存 (缓存里会烙死旧 ABI/平台/生成器)
 clean_stale() {
-  # rm -rf src-tauri/target/aarch64-linux-android/debug/build/whisper-rs-sys-*
-  # rm -rf src-tauri/target/aarch64-linux-android/debug/build/llama-cpp-sys-2-*
+  # 环境已稳定, 不再每次清缓存 (全量重编 C++ 太慢); 需要强制重配时手动删对应目录
+  :
 }
 
 case "$MODE" in
