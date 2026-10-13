@@ -24,20 +24,22 @@ invoke('preload_models').catch(() => {});
 
 // ===== 模型下载引导 (缺模型时弹出, 对齐 Python 版) =====
 const modelOverlay = $('modelOverlay');
-let modelsReady = false;
+let modelsReady = false;   // 后端确认过模型齐全才置 true
+let modelChecked = false;  // 是否成功拿到过一次状态
 
 async function checkModels() {
   try {
     const st = await invoke('get_model_status');
+    if (!Array.isArray(st) || st.length === 0) return; // 调用未就绪, 不判定
+    modelChecked = true;
     modelsReady = st.every(m => !m.missing);
-    if (!modelsReady && modelOverlay.style.display === 'none') {
+    if (modelsReady) {
+      modelOverlay.style.display = 'none';
+    } else {
       renderModels(st);
       modelOverlay.style.display = 'flex';
-    } else if (modelsReady) {
-      modelOverlay.style.display = 'none';
     }
-    return st;
-  } catch (e) { return []; }
+  } catch (e) { /* 调用失败保持未知, 轮询会重试 */ }
 }
 
 function fmtGB(b) { return (b / 1073741824).toFixed(2) + 'G'; }
@@ -71,12 +73,14 @@ function renderModels(st) {
 $('modelDownload').addEventListener('click', () => invoke('download_models').catch(e => statusText.textContent = `⚠ ${e}`));
 $('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
 
-// 启动检查 + 下载期间轮询
+// 启动检查 + 持续轮询 (未确认前不放弃; 面板可见时刷新进度)
 checkModels();
 setInterval(async () => {
-  if (modelsReady && modelOverlay.style.display === 'none') return;
-  const st = await checkModels();
-  if (modelOverlay.style.display !== 'none') renderModels(st);
+  if (modelChecked && modelsReady && modelOverlay.style.display === 'none') return;
+  await checkModels();
+  if (modelOverlay.style.display !== 'none' && modelChecked) {
+    try { renderModels(await invoke('get_model_status')); } catch (e) { /* 忽略 */ }
+  }
 }, 1200);
 
 // ===== 文件打开 =====
@@ -134,6 +138,12 @@ async function loadVideo(path) {
     statusText.textContent = `✓ ${result}`;
   } catch (e) {
     statusText.textContent = `⚠ ${e}`;
+    // 引擎报找不到模型 → 弹下载面板
+    if (String(e).includes('找不到')) {
+      modelChecked = false;
+      modelsReady = false;
+      checkModels();
+    }
   }
   try { addToPlaylist(path); } catch (e) { /* 记录失败不影响播放 */ }
 }

@@ -105,15 +105,21 @@ pub fn start_download(state: &Arc<DownloadState>) {
                 }
             });
 
-            // curl 断点续传 (Windows 10+ 自带 curl.exe)
-            let ok = std::process::Command::new("curl")
-                .args([
-                    "-L", "--fail", "--retry", "5", "--retry-delay", "3",
-                    "-C", "-",
-                    "-o", part.to_str().unwrap_or("model.part"),
-                    spec.url,
-                ])
-                .output();
+            // curl 断点续传 (Windows 10+ 自带 curl.exe; 隐藏控制台窗口)
+            let mut cmd = std::process::Command::new("curl");
+            cmd.args([
+                "-L", "--fail", "--retry", "5", "--retry-delay", "3",
+                "-C", "-",
+                "-o", part.to_str().unwrap_or("model.part"),
+                spec.url,
+            ]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            let ok = cmd.output();
 
             let ok = match ok {
                 Err(e) => {

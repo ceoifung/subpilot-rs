@@ -21,22 +21,30 @@ pub fn extract_audio_16k(video_path: &str, cache_dir: &Path) -> Result<Vec<f32>,
     }
 
     let ffmpeg = paths::find_ffmpeg();
-    let output = Command::new(&ffmpeg)
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-i",
-            video_path,
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-f",
-            "wav",
-            wav_path.to_str().unwrap(),
-        ])
+    let mut cmd = Command::new(&ffmpeg);
+    cmd.args([
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        video_path,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "wav",
+        wav_path.to_str().unwrap(),
+    ]);
+    // Windows: GUI 程序起控制台子进程会闪黑窗
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("ffmpeg 启动失败({}): {}", ffmpeg, e))?;
 
