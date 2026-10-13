@@ -33,6 +33,7 @@ async function checkModels() {
     if (!Array.isArray(st) || st.length === 0) return; // 调用未就绪, 不判定
     modelChecked = true;
     modelsReady = st.every(m => !m.missing);
+    invoke('diag_log', { msg: `模型自检: ${st.map(m => (m.missing ? '缺' : '有') + m.rel.split('/').pop()).join(', ')} => ${modelsReady ? '齐全不弹窗' : '弹下载面板'}` }).catch(() => {});
     if (modelsReady) {
       modelOverlay.style.display = 'none';
     } else {

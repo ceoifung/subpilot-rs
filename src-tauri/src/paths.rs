@@ -47,8 +47,12 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// models 目录: 第一个含有效文件的候选
-/// 候选: env → cwd/exe 链的 models/ → deb 安装布局 (exe/../lib/subpilot/models) → 数据目录
+/// 候选: SUBPILOT_MODELS_DIR(设置即为权威目录) → cwd/exe 链的 models/ → deb 安装布局 (exe/../lib/subpilot/models) → 数据目录
 pub fn models_dir() -> PathBuf {
+    // 环境变量: 直接指向 models 目录本身, 设置后不再搜索其他位置
+    if let Ok(dir) = std::env::var("SUBPILOT_MODELS_DIR") {
+        return PathBuf::from(dir);
+    }
     let mut cands: Vec<PathBuf> = Vec::new();
     for base in candidate_bases() {
         cands.push(base.join("models"));
