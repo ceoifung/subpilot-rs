@@ -441,7 +441,32 @@ $('plClear').addEventListener('click', async () => {
 });
 
 // ===== 工具 =====
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 function fmtTime(sec) {
   sec = Math.floor(sec);
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 }
+
+// 调试钩子: 浏览器/控制台直接驱动内部逻辑做前端验证 (不影响正常功能)
+window.__sp = {
+  batchFiles: () => batchFiles,
+  addBatchFake: names => {
+    for (const n of names) {
+      const p = '/tmp/fake/' + n;
+      if (!batchFiles.some(f => f.path === p)) batchFiles.push({ path: p, name: n });
+    }
+    renderBatchList();
+    refreshBatchButtons();
+  },
+  renderBatchList: () => { renderBatchList(); refreshBatchButtons(); },
+  showModelOverlay: () => {
+    renderModels([
+      { rel: 'whisper-turbo/ggml-model.bin', display: '识别模型 Whisper large-v3-turbo (1.5G)', missing: true, downloading: false, done_bytes: 0, total_bytes: 1624555275, error: '' },
+      { rel: 'qwen3-4b-q4km.gguf', display: '翻译模型 Qwen3-4B (2.3G)', missing: true, downloading: false, done_bytes: 107374182, total_bytes: 2497280736, error: '' },
+    ]);
+    modelOverlay.style.display = 'flex';
+  },
+};

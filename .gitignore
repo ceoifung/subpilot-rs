@@ -4,3 +4,5 @@ src-tauri/target/
 *.log
 models/
 cache/
+models_bak/
+models_bak/
