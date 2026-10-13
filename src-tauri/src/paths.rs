@@ -32,19 +32,40 @@ fn candidate_bases() -> Vec<PathBuf> {
     bases
 }
 
+/// 系统标准数据目录: Windows %APPDATA%\subpilot, Linux ~/.local/share/subpilot
+pub fn data_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("APPDATA") {
+        return PathBuf::from(d).join("subpilot");
+    }
+    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
+        return PathBuf::from(x).join("subpilot");
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join(".local/share/subpilot")
+}
+
 /// models 目录: 第一个含有效文件的候选
+/// 候选: env → cwd/exe 链的 models/ → deb 安装布局 (exe/../lib/subpilot/models) → 数据目录
 pub fn models_dir() -> PathBuf {
+    let mut cands: Vec<PathBuf> = Vec::new();
     for base in candidate_bases() {
-        let m = base.join("models");
+        cands.push(base.join("models"));
+        cands.push(base.join("lib/subpilot/models"));
+    }
+    cands.push(data_dir().join("models"));
+    for m in &cands {
         if m.is_dir() {
-            if let Ok(mut it) = std::fs::read_dir(&m) {
+            if let Ok(mut it) = std::fs::read_dir(m) {
                 if it.next().is_some() {
-                    return m;
+                    return m.clone();
                 }
             }
         }
     }
-    PathBuf::from("models")
+    // 默认下载位置: 数据目录 (总能创建)
+    data_dir().join("models")
 }
 
 /// 在 models 目录下找模型文件, 依次尝试多个相对路径
@@ -66,12 +87,16 @@ pub fn srt_cache_path(video: &str) -> PathBuf {
     p.with_file_name(format!("{}.xs.srt", stem))
 }
 
-/// 找可用的 ffmpeg: 项目 ffmpeg/bin → 系统 PATH
+/// 找可用的 ffmpeg: 项目 ffmpeg/bin → deb 资源布局 → 系统 PATH
 pub fn find_ffmpeg() -> String {
     let names = ["ffmpeg", "ffmpeg.exe"];
     for base in candidate_bases() {
         for n in names {
             let p = base.join("ffmpeg/bin").join(n);
+            if p.is_file() {
+                return p.to_string_lossy().to_string();
+            }
+            let p = base.join("lib/subpilot/ffmpeg/bin").join(n);
             if p.is_file() {
                 return p.to_string_lossy().to_string();
             }

@@ -40,6 +40,10 @@ impl MediaServer {
             urlencode(path)
         )
     }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
 }
 
 fn handle_conn(mut stream: TcpStream, token: &str) {

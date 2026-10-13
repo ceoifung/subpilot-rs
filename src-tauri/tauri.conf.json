@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nickarora/tauri-v2-docs/main/docs/.vitepress/schema/config.schema.json",
   "productName": "SubPilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.subpilot.app",
   "build": {
     "frontendDist": "../dist",
@@ -32,6 +32,16 @@
     "active": true,
     "targets": ["deb"],
     "resources": ["ffmpeg/bin/*"],
-    "icon": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"]
+    "icon": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-libav"
+        ]
+      }
+    }
   }
 }

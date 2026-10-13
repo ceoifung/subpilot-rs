@@ -3,6 +3,7 @@
 
 mod audio;
 mod media_server;
+mod models;
 mod paths;
 mod subtitle;
 mod translate;
@@ -13,12 +14,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::State;
 
-/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器
+/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器 + 模型下载
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
     pub models: Arc<subtitle::ModelCache>,
     pub batch: Arc<BatchState>,
     pub media: media_server::MediaServer,
+    pub download: Arc<models::DownloadState>,
 }
 
 /// 批量导出任务状态 (前端轮询)
@@ -49,7 +51,18 @@ fn main() {
     let models = Arc::new(subtitle::ModelCache::new());
     let media = media_server::MediaServer::start()
         .expect("媒体服务器启动失败 (127.0.0.1 端口占用?)");
-    eprintln!("[SubPilot] 媒体服务器: 127.0.0.1:{}", media_url_port(&media));
+    eprintln!("[SubPilot] 媒体服务器: 127.0.0.1:{}", media.port());
+    let download = Arc::new(models::DownloadState::new());
+    // 下载完成 → 自动预载模型
+    {
+        let cache = Arc::clone(&models);
+        let _ = download.on_done.lock().map(|mut f| {
+            *f = Some(Arc::new(move || {
+                let c = Arc::clone(&cache);
+                std::thread::spawn(move || c.preload());
+            }))
+        });
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
@@ -57,6 +70,7 @@ fn main() {
             models,
             batch: Arc::new(BatchState::default()),
             media,
+            download,
         })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
@@ -75,13 +89,11 @@ fn main() {
             playlist_add,
             playlist_remove,
             playlist_clear,
+            get_model_status,
+            download_models,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
-}
-
-fn media_url_port(m: &media_server::MediaServer) -> u16 {
-    m.url_for("/x").rsplit(':').next().unwrap_or("0").parse().unwrap_or(0)
 }
 
 /// 启动字幕引擎 (前端 loadVideo 时调用); 已有 SRT 缓存则直接使用
@@ -211,16 +223,7 @@ struct PlaylistEntry {
 
 /// 系统标准数据目录: Windows %APPDATA%\subpilot, Linux ~/.local/share/subpilot
 fn data_dir() -> std::path::PathBuf {
-    if let Ok(d) = std::env::var("APPDATA") {
-        return std::path::PathBuf::from(d).join("subpilot");
-    }
-    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
-        return std::path::PathBuf::from(x).join("subpilot");
-    }
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".into());
-    std::path::PathBuf::from(home).join(".local/share/subpilot")
+    paths::data_dir()
 }
 
 fn playlist_path() -> std::path::PathBuf {
@@ -288,6 +291,26 @@ fn playlist_remove(path: String) -> Result<Vec<PlaylistEntry>, String> {
 fn playlist_clear() -> Result<Vec<PlaylistEntry>, String> {
     write_playlist(&[])?;
     Ok(Vec::new())
+}
+
+// ============================================================
+// 模型下载引导
+// ============================================================
+
+/// 各模型状态 (缺失/下载中/进度)
+#[tauri::command]
+fn get_model_status(state: State<AppState>) -> Vec<models::ModelStatus> {
+    models::all_status(&state.download)
+}
+
+/// 下载所有缺失模型 (断点续传, 进度走 get_model_status 轮询)
+#[tauri::command]
+fn download_models(state: State<AppState>) -> Result<String, String> {
+    if state.download.running.load(Ordering::SeqCst) {
+        return Ok("下载进行中".into());
+    }
+    models::start_download(&state.download);
+    Ok("下载已开始".into())
 }
 
 fn run_batch(

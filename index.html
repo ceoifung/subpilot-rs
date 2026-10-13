@@ -67,6 +67,21 @@
       <div id="statusProgress" class="status-progress"></div>
     </div>
 
+    <!-- 模型下载引导 (缺模型时显示) -->
+    <div id="modelOverlay" class="batch-overlay" style="display:none">
+      <div class="batch-panel" style="width:540px;height:auto">
+        <div class="batch-head">
+          <span>⬇️ 首次使用: 需要下载 AI 模型</span>
+        </div>
+        <div class="batch-hint" id="modelHint">两个模型共约 3.8G，国内镜像直连、支持断点续传，完成后离线可用。</div>
+        <div id="modelList" class="batch-list" style="min-height:120px"></div>
+        <div class="batch-actions">
+          <button id="modelClose" class="batch-btn">稍后再说</button>
+          <button id="modelDownload" class="batch-btn primary">⬇ 开始下载</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 播放列表 (右侧, 默认隐藏) -->
     <aside id="playlistPanel" class="playlist-panel">
       <div class="pl-head">

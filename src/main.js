@@ -22,6 +22,63 @@ let seeking = false;
 // ===== 启动: 预载模型, 打开视频零等待 =====
 invoke('preload_models').catch(() => {});
 
+// ===== 模型下载引导 (缺模型时弹出, 对齐 Python 版) =====
+const modelOverlay = $('modelOverlay');
+let modelsReady = false;
+
+async function checkModels() {
+  try {
+    const st = await invoke('get_model_status');
+    modelsReady = st.every(m => !m.missing);
+    if (!modelsReady && modelOverlay.style.display === 'none') {
+      renderModels(st);
+      modelOverlay.style.display = 'flex';
+    } else if (modelsReady) {
+      modelOverlay.style.display = 'none';
+    }
+    return st;
+  } catch (e) { return []; }
+}
+
+function fmtGB(b) { return (b / 1073741824).toFixed(2) + 'G'; }
+
+function renderModels(st) {
+  const list = $('modelList');
+  list.innerHTML = '';
+  let anyDownloading = false;
+  for (const m of st) {
+    anyDownloading = anyDownloading || m.downloading;
+    const pct = m.total_bytes > 0 ? (m.done_bytes / m.total_bytes) * 100 : 0;
+    const row = document.createElement('div');
+    row.className = 'bf';
+    row.style.flexDirection = 'column';
+    row.style.gap = '4px';
+    const status = !m.missing ? '✓ 已就绪' :
+      (m.downloading ? `⬇ 下载中 ${pct.toFixed(1)}%` :
+        (m.error ? `⚠ ${m.error}` : (m.done_bytes > 0 ? `已下载 ${fmtGB(m.done_bytes)} (断点续传)` : '待下载')));
+    row.innerHTML = `
+      <span class="name">${esc(m.display)}</span>
+      <div class="batch-progress" style="margin:0"><div style="width:${pct.toFixed(1)}%"></div></div>
+      <span class="st ${!m.missing ? 'ok' : (m.error ? 'err' : (m.downloading ? 'run' : ''))}">${esc(status)}</span>`;
+    list.appendChild(row);
+  }
+  const btn = $('modelDownload');
+  btn.textContent = anyDownloading ? '下载中…' : '⬇ 开始下载';
+  btn.disabled = anyDownloading;
+  btn.style.opacity = anyDownloading ? 0.5 : 1;
+}
+
+$('modelDownload').addEventListener('click', () => invoke('download_models').catch(e => statusText.textContent = `⚠ ${e}`));
+$('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
+
+// 启动检查 + 下载期间轮询
+checkModels();
+setInterval(async () => {
+  if (modelsReady && modelOverlay.style.display === 'none') return;
+  const st = await checkModels();
+  if (modelOverlay.style.display !== 'none') renderModels(st);
+}, 1200);
+
 // ===== 文件打开 =====
 $('btnOpen').addEventListener('click', async () => {
   const file = await open({
