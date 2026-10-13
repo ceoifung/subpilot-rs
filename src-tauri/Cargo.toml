@@ -10,7 +10,7 @@ cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android 无系统 ffmpeg: 纯 Rust 音轨抽取 (解复用+解码 mp4/mkv/webm 音轨)
-symphonia = { version = "0.5", features = ["mp4", "mkv", "aac", "mp3", "opus", "vorbis", "isomp4", "ogg"] }
+symphonia = { version = "0.5", features = ["isomp4", "mkv", "aac", "mp3", "vorbis", "ogg"] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
