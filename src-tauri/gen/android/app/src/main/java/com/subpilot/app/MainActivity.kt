@@ -14,7 +14,10 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    requestMediaPermissions()
+    // 延后请求: 先让用户看到应用, 权限弹窗不打脸 (已授权则静默跳过)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+      requestMediaPermissions()
+    }, 1200)
   }
 
   /** 零拷贝访问用户视频: 申请媒体读取权限 (拒绝则只能看应用目录里拷入的视频) */

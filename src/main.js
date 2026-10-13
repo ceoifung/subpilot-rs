@@ -599,7 +599,14 @@ function setupMobilePlayer() {
     try { device = await invoke('list_device_videos'); } catch (e) { /* 忽略 */ }
     try { renderPlaylist(await invoke('get_playlist'), device); } catch (e) { /* 忽略 */ }
     if (!device.length) {
-      statusText.textContent = '未找到视频 — 请授权媒体权限, 或把视频放入 下载/Movies 目录';
+      const card = document.createElement('div');
+      card.className = 'perm-card';
+      card.innerHTML = `
+        <div class="perm-title">📱 访问全机视频</div>
+        <div class="perm-desc">授权「照片和视频」后, 下载/相册/DCIM 里的视频都会出现在这里, 点开即播。<br/>
+        若错过了授权弹窗: 系统设置 → 应用 → SubPilot → 权限 → 开启「照片和视频」。</div>`;
+      const list = $('plList');
+      if (list) list.prepend(card);
     }
   };
   $('mobileOpen').addEventListener('click', openInAppList);

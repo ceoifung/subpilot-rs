@@ -461,3 +461,15 @@ select option, select optgroup {
 
 /* 移动端: 隐藏顶栏旧打开按钮(系统选择器入口), 用底部"选择视频"代替 */
 .mobile-ui #btnOpen { display: none; }
+
+/* 未授权时的应用内引导卡 */
+.perm-card {
+  margin: 10px 8px;
+  padding: 14px;
+  background: rgba(0, 120, 212, 0.12);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  text-align: left;
+}
+.perm-title { font-size: 14px; font-weight: bold; color: var(--text); margin-bottom: 6px; }
+.perm-desc { font-size: 12px; color: var(--text-dim); line-height: 1.7; }
