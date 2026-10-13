@@ -336,6 +336,7 @@ fn playlist_clear() -> Result<Vec<PlaylistEntry>, String> {
 /// /storage/emulated/0/Android/data/com.subpilot.app/files/Movies/)
 #[tauri::command]
 fn list_device_videos() -> Vec<String> {
+    // 应用目录(自建, 一定可读) + 共享目录(媒体权限授予后 FUSE 允许直接读)
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(d) = std::env::var("SUBPILOT_MEDIA_DIR") {
         dirs.push(d.into());
@@ -346,11 +347,15 @@ fn list_device_videos() -> Vec<String> {
     dirs.push(std::path::PathBuf::from(
         "/storage/emulated/0/Android/data/com.subpilot.app/files/Movies",
     ));
-    dirs.push(std::path::PathBuf::from(
-        "/sdcard/Android/data/com.subpilot.app/files/Movies",
-    ));
+    // 全机共享视频目录 (零拷贝: READ_MEDIA_VIDEO 权限下可直接打开, 不需导入)
+    for d in ["Download", "Movies", "DCIM", "Pictures", "Music"] {
+        dirs.push(std::path::PathBuf::from("/storage/emulated/0").join(d));
+    }
 
-    const EXTS: [&str; 8] = ["mp4", "mkv", "webm", "mov", "avi", "ts", "m4v", "flv"];
+    const EXTS: [&str; 10] = [
+        "mp4", "mkv", "webm", "mov", "avi", "ts", "m4v", "flv", "mp3", "m4a",
+    ];
+    let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for dir in dirs {
         if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -362,12 +367,12 @@ fn list_device_videos() -> Vec<String> {
                         .map(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
                         .unwrap_or(false)
                 {
-                    out.push(p.to_string_lossy().to_string());
+                    let s = p.to_string_lossy().to_string();
+                    if seen.insert(s.clone()) {
+                        out.push(s);
+                    }
                 }
             }
-        }
-        if !out.is_empty() {
-            break;
         }
     }
     out.sort();
