@@ -5,8 +5,8 @@ edition = "2021"
 
 [features]
 # GPU 版构建: npx tauri build -- --features cuda
-# 与 Python 版策略一致: 识别(whisper)走 GPU 提速数倍, 翻译(llama)留 CPU 保证播放流畅
-cuda = ["whisper-rs/cuda"]
+# whisper 识别恒走 GPU; llama 翻译运行时自适应(剩余显存≥10GB才卸载, 否则留 CPU)
+cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }

@@ -26,6 +26,25 @@ pub struct TranslationResult {
     pub zh: String,
 }
 
+/// 探测 NVIDIA 显卡剩余显存 (GB); 无显卡/查询失败返回 0
+#[cfg(feature = "cuda")]
+fn free_vram_gb() -> f64 {
+    let out = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let s = String::from_utf8_lossy(&o.stdout);
+            s.lines()
+                .next()
+                .and_then(|l| l.trim().parse::<f64>().ok())
+                .unwrap_or(0.0)
+                / 1024.0
+        }
+        _ => 0.0,
+    }
+}
+
 impl TranslateEngine {
     /// 加载 GGUF 格式模型
     pub fn new(model_path: &std::path::Path) -> Result<Self, String> {
@@ -34,8 +53,19 @@ impl TranslateEngine {
         }
 
         let backend = LlamaBackend::init().map_err(|e| format!("llama 初始化失败: {:?}", e))?;
-        // 翻译始终 CPU (与 Python 版一致: 显存留给识别/视频解码, CPU 翻译追得上播放)
-        let model = LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default())
+        let mut model_params = LlamaModelParams::default();
+        // GPU 版: 剩余显存 ≥10GB 时翻译模型也卸载到显卡, 不够则留 CPU (识别+视频解码优先)
+        #[cfg(feature = "cuda")]
+        {
+            let free = free_vram_gb();
+            if free >= 10.0 {
+                eprintln!("[SubPilot] 剩余显存 {:.1}GB ≥ 10GB, 翻译模型卸载到 GPU", free);
+                model_params = model_params.with_n_gpu_layers(u32::MAX);
+            } else {
+                eprintln!("[SubPilot] 剩余显存 {:.1}GB < 10GB, 翻译留在 CPU", free);
+            }
+        }
+        let model = LlamaModel::load_from_file(&backend, model_path, &model_params)
             .map_err(|e| format!("模型加载失败: {:?}", e))?;
 
         Ok(Self {
