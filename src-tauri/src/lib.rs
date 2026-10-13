@@ -82,6 +82,26 @@ pub fn run() {
                     "/storage/emulated/0/Android/data/com.subpilot.app/files/Movies",
                 );
             }
+            // panic 消息落地到应用文件 (Android stderr 不进 logcat, 一直拿不到第一现场)
+            std::panic::set_hook(Box::new(|info| {
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let msg = format!(
+                    "[unix:{}] thread {:?}\n{}\n---backtrace---\n{}",
+                    ts,
+                    std::thread::current().name(),
+                    info,
+                    std::backtrace::Backtrace::force_capture()
+                );
+                let path = std::env::var("SUBPILOT_MODELS_DIR")
+                    .ok()
+                    .map(|d| std::path::PathBuf::from(d).parent().map(|p| p.join("panic.log")))
+                    .flatten()
+                    .unwrap_or_else(|| std::path::PathBuf::from("/data/data/com.subpilot.app/files/panic.log"));
+                let _ = std::fs::write(&path, msg);
+            }));
             let _ = app;
             Ok(())
         })

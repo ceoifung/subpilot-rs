@@ -4,9 +4,14 @@
 use crate::paths;
 use std::path::PathBuf;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use std::sync::Mutex;
 
 pub struct WhisperEngine {
-    context: WhisperContext,
+    // 模型常驻进程生命周期, 泄漏为 'static 以便 state(借用自 context) 能共存于本结构体
+    context: &'static WhisperContext,
+    // state 复用: 每块新建/销毁会走 whisper_free_state → ggml 释放路径,
+    // 在 Android(bionic FORTIFY) 上该路径有互斥锁销毁竞态, 复用完全绕开且更快
+    state: Mutex<Option<whisper_rs::WhisperState>>,
 }
 
 /// 单条识别结果 (带时间轴)
@@ -44,7 +49,10 @@ impl WhisperEngine {
         });
         let context = result.map_err(|e| format!("Whisper 模型加载失败: {:?}", e))?;
 
-        Ok(Self { context })
+        Ok(Self {
+            context: Box::leak(Box::new(context)),
+            state: Mutex::new(None),
+        })
     }
 
     /// 找模型文件
@@ -91,10 +99,19 @@ impl WhisperEngine {
         // 每块独立上下文 (等价 Python 版 condition_on_previous_text=False)
         full_params.set_no_context(true);
 
-        let mut state = self
-            .context
-            .create_state()
-            .map_err(|e| format!("创建 whisper state 失败: {:?}", e))?;
+        // 复用 state (首次创建后常驻; 识别可重入, 每次 full() 会重置内部状态)
+        let mut state_guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state_guard.is_none() {
+            *state_guard = Some(
+                self.context
+                    .create_state()
+                    .map_err(|e| format!("创建 whisper state 失败: {:?}", e))?,
+            );
+        }
+        let state = state_guard.as_mut().unwrap();
 
         state
             .full(full_params, clip)
