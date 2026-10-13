@@ -186,7 +186,14 @@ $('btnFwd').addEventListener('click', () => { video.currentTime += 10; });
 
 // 进度条 (拖动中只预览时间标签, 松手才真正 seek — 拖动中反复 seek 会叠加
 // 解码管线冲洗+识别重启成 CPU 风暴, 整个界面卡死)
-seekBar.addEventListener('pointerdown', () => { seeking = true; });
+let wasPlayingBeforeDrag = false;
+seekBar.addEventListener('pointerdown', () => {
+  seeking = true;
+  wasPlayingBeforeDrag = !video.paused;
+  video.pause();  // 拖动期间暂停解码 (WSL 软解下持续解码+重绘会拖死界面)
+  // 同时暂停识别/翻译, 整机让给界面
+  invoke('set_processing_paused', { p: true }).catch(() => {});
+});
 seekBar.addEventListener('input', () => {
   const pct = seekBar.value / 1000;
   if (video.duration) {
@@ -194,9 +201,11 @@ seekBar.addEventListener('input', () => {
   }
 });
 seekBar.addEventListener('change', () => {
+  invoke('set_processing_paused', { p: false }).catch(() => {});
   const pct = seekBar.value / 1000;
   if (video.duration) video.currentTime = pct * video.duration;
   seeking = false;
+  if (wasPlayingBeforeDrag) video.play().catch(() => {});
   // 拖动结束: 通知引擎目标区域没识别就优先补那里
   invoke('seek_notify', { t: video.currentTime }).catch(() => {});
 });

@@ -124,8 +124,10 @@ impl TranslateEngine {
 
     /// LLM 推理 (贪心解码; 每批新建 context, 无状态)
     fn generate(&self, prompt: &str, max_tokens: u32) -> Result<String, String> {
-        let ctx_params =
-            LlamaContextParams::default().with_n_ctx(NonZeroU32::new(self.n_ctx));
+        // 翻译限 8 线程: 留核给识别/视频解码/UI (默认会吃满全部核心, 拖动时界面卡死的元凶之一)
+        let ctx_params = LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(self.n_ctx))
+            .with_n_threads(8);
         let mut ctx = self
             .model
             .new_context(&self.backend, ctx_params)

@@ -78,6 +78,7 @@ fn main() {
             get_engine_status,
             set_playhead,
             seek_notify,
+            set_processing_paused,
             preload_models,
             export_srt,
             batch_export,
@@ -141,6 +142,14 @@ fn set_playhead(t: f64, state: State<AppState>) {
 fn seek_notify(t: f64, state: State<AppState>) {
     if let Ok(e) = state.engine.lock() {
         e.seek_notify(t);
+    }
+}
+
+/// 拖动进度条期间暂停识别/翻译 (让核给视频解码), 松手恢复
+#[tauri::command]
+fn set_processing_paused(p: bool, state: State<AppState>) {
+    if let Ok(e) = state.engine.lock() {
+        e.set_paused(p);
     }
 }
 

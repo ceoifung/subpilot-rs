@@ -445,6 +445,8 @@ pub struct SubtitleEngine {
     uid_counter: Arc<AtomicU64>,
     /// seek 触发的识别重启点
     restart_from: Arc<Mutex<Option<f64>>>,
+    /// 拖动进度条期间暂停识别/翻译, 让核给视频解码 (松手恢复)
+    paused: Arc<AtomicBool>,
     /// 播放器上报的当前位置 (翻译优先级参考)
     playhead: Arc<Mutex<f64>>,
     /// 当前视频 (导出 SRT 用)
@@ -462,6 +464,7 @@ impl SubtitleEngine {
             tr_thread: None,
             uid_counter: Arc::new(AtomicU64::new(1)),
             restart_from: Arc::new(Mutex::new(None)),
+            paused: Arc::new(AtomicBool::new(false)),
             playhead: Arc::new(Mutex::new(0.0)),
             current_video: Mutex::new(None),
             models,
@@ -515,6 +518,7 @@ impl SubtitleEngine {
         let status = Arc::clone(&self.status);
         let running = Arc::clone(&self.running);
         let restart = Arc::clone(&self.restart_from);
+        let paused = Arc::clone(&self.paused);
         let playhead = Arc::clone(&self.playhead);
         let uid_counter = Arc::clone(&self.uid_counter);
         let models = Arc::clone(&self.models);
@@ -530,6 +534,7 @@ impl SubtitleEngine {
         let running_asr = Arc::clone(&running);
         let restart_asr = Arc::clone(&restart);
         let models_asr = Arc::clone(&models);
+        let paused_asr = Arc::clone(&paused);
         self.asr_thread = Some(std::thread::spawn(move || {
             if let Err(e) = run_asr(
                 &video,
@@ -537,6 +542,7 @@ impl SubtitleEngine {
                 &store_asr,
                 &status_asr,
                 &restart_asr,
+                &paused_asr,
                 &running_asr,
                 &models_asr,
                 &uid_counter,
@@ -552,8 +558,9 @@ impl SubtitleEngine {
         let status_tr = Arc::clone(&status);
         let running_tr = Arc::clone(&running);
         let models_tr = Arc::clone(&models);
+        let paused_tr = Arc::clone(&paused);
         self.tr_thread = Some(std::thread::spawn(move || {
-            if let Err(e) = run_translation(&store_tr, &status_tr, &playhead, &running_tr, &models_tr, &tgt) {
+            if let Err(e) = run_translation(&store_tr, &status_tr, &playhead, &paused_tr, &running_tr, &models_tr, &tgt) {
                 if let Ok(mut st) = status_tr.lock() {
                     st.current_message = format!("翻译错误: {}", e);
                 }
@@ -601,6 +608,11 @@ impl SubtitleEngine {
             st.asr_done = store.asr_done;
         }
         st
+    }
+
+    /// 拖动进度条期间暂停后台计算 (让核给视频解码), 松手恢复
+    pub fn set_paused(&self, p: bool) {
+        self.paused.store(p, Ordering::SeqCst);
     }
 
     /// 播放器每帧上报当前位置
@@ -661,6 +673,7 @@ fn run_asr(
     store: &Arc<Mutex<SubtitleStore>>,
     status: &Arc<Mutex<EngineStatus>>,
     restart: &Arc<Mutex<Option<f64>>>,
+    paused: &AtomicBool,
     running: &AtomicBool,
     models: &Arc<ModelCache>,
     uid_counter: &Arc<AtomicU64>,
@@ -690,6 +703,10 @@ fn run_asr(
     loop {
         if !running.load(Ordering::SeqCst) {
             return Ok(());
+        }
+        // 拖动进度条期间暂停识别, 让核给视频解码
+        while paused.load(Ordering::SeqCst) && running.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(100));
         }
 
         // seek 请求: 优先识别跳转目标处
@@ -750,6 +767,7 @@ fn run_translation(
     store: &Arc<Mutex<SubtitleStore>>,
     status: &Arc<Mutex<EngineStatus>>,
     playhead: &Arc<Mutex<f64>>,
+    paused: &AtomicBool,
     running: &AtomicBool,
     models: &Arc<ModelCache>,
     target: &str,
@@ -766,6 +784,10 @@ fn run_translation(
     loop {
         if !running.load(Ordering::SeqCst) {
             return Ok(());
+        }
+        // 拖动进度条期间暂停翻译推理
+        while paused.load(Ordering::SeqCst) && running.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(100));
         }
 
         // 固定小批次: 跳转后最多等一批就能轮到新位置
