@@ -307,14 +307,20 @@ fn main() {
         config.define("GGML_CUDA", "ON");
         config.define("CMAKE_POSITION_INDEPENDENT_CODE", "ON");
         // 符号隔离头同时注入 nvcc (-include=--pre-include, host/device 趟都生效),
-        // 否则 ggml-cuda 后端的 .cu 符号会漏改名, 仍与 llama 侧互串;
-        // -lineinfo + host -g: 符号定位分类需要的行号信息
+        // 否则 ggml-cuda 后端的 .cu 符号会漏改名, 仍与 llama 侧互串。
+        // 宿主 -g 保留: objcopy 分类层 nm -l 依赖宿主 DWARF 定位符号定义来源
+        // (最终产物由 [profile.release] strip 剥离, 不进包)。
+        // 发版瘦身: -lineinfo 是设备端行号表 (rc1 .nv_fatbin 曾达 1GB 的元凶
+        // 之一) 已去除; CMAKE_CUDA_ARCHITECTURES 显式钉死 — ggml 默认列表 +
+        // 无架构 nvcc 默认值 (sm_52) 混入曾致多套重复编译。SASS 只编主流
+        // (86/89 real), 61/75/80/90 出 PTX 供旧卡/新卡 JIT。
+        config.define(
+            "CMAKE_CUDA_ARCHITECTURES",
+            "61-virtual;75-virtual;80-virtual;86-real;89-real;90-virtual",
+        );
         config.define(
             "CMAKE_CUDA_FLAGS",
-            format!(
-                "-Xcompiler=-fPIC,-g -lineinfo -include {}",
-                sym_defile.display()
-            ),
+            format!("-Xcompiler=-fPIC,-g -include {}", sym_defile.display()),
         );
     }
 
