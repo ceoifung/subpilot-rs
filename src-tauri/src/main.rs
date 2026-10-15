@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod inference;
 mod media_server;
 mod models;
 mod paths;
@@ -9,7 +10,7 @@ mod subtitle;
 mod translate;
 mod whisper_engine;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::State;
@@ -17,6 +18,7 @@ use tauri::State;
 /// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器 + 模型下载 + 应用配置
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
+    pub player_session: AtomicU64,
     pub models: Arc<subtitle::ModelCache>,
     pub batch: Arc<BatchState>,
     pub media: media_server::MediaServer,
@@ -34,6 +36,9 @@ pub struct AppSettings {
     pub source_lang: String,
     /// 默认目标语言
     pub target_lang: String,
+    /// 两个模型的设备策略；旧配置缺字段时迁移为自动。
+    #[serde(default)]
+    pub inference_mode: inference::InferenceMode,
 }
 
 impl Default for AppSettings {
@@ -42,6 +47,7 @@ impl Default for AppSettings {
             ask_language: true,
             source_lang: String::new(),
             target_lang: "简体中文".to_string(),
+            inference_mode: inference::InferenceMode::Auto,
         }
     }
 }
@@ -55,6 +61,28 @@ fn load_settings() -> AppSettings {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    #[test]
+    fn old_settings_keep_language_and_default_to_auto() {
+        let old: AppSettings = serde_json::from_str(r#"{"ask_language":false,"source_lang":"ja","target_lang":"English"}"#).unwrap();
+        assert!(!old.ask_language);
+        assert_eq!(old.source_lang, "ja");
+        assert_eq!(old.target_lang, "English");
+        assert_eq!(old.inference_mode, inference::InferenceMode::Auto);
+    }
+    #[test]
+    fn modes_round_trip_and_unknown_values_are_rejected() {
+        for mode in [inference::InferenceMode::Auto, inference::InferenceMode::Cpu, inference::InferenceMode::Gpu] {
+            let settings = AppSettings { inference_mode: mode, ..Default::default() };
+            let decoded: AppSettings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+            assert_eq!(decoded.inference_mode, mode);
+        }
+        assert!(serde_json::from_str::<inference::InferenceMode>("\"bogus\"").is_err());
+    }
 }
 
 fn save_settings(s: &AppSettings) -> Result<(), String> {
@@ -74,14 +102,23 @@ fn get_settings(state: State<AppState>) -> AppSettings {
 #[tauri::command]
 fn set_settings(state: State<AppState>, settings: AppSettings) -> Result<(), String> {
     let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
-    *guard = settings.clone();
-    save_settings(&settings)
+    // 设备策略在进程启动时冻结；保存不会替换正在运行/预载的模型。
+    save_settings(&settings)?;
+    *guard = settings;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_inference_status(state: State<AppState>) -> inference::InferenceStatus {
+    state.models.inference_status()
 }
 
 /// 当前字幕完整 SRT 文本 (前端配合"另存为"对话框使用)
 #[tauri::command]
-fn get_srt_content(state: State<AppState>) -> Result<String, String> {
-    state.engine.lock().map_err(|e| e.to_string())?.srt_text()
+fn get_srt_content(session_id: u64, state: State<AppState>) -> Result<String, String> {
+    let engine = state.engine.lock().map_err(|e| e.to_string())?;
+    if state.player_session.load(Ordering::SeqCst) != session_id { return Err("播放会话已切换".into()); }
+    engine.srt_text()
 }
 
 /// 写文本文件 (另存为对话框选定的路径)
@@ -120,7 +157,8 @@ pub struct BatchState {
 }
 
 fn main() {
-    let models = Arc::new(subtitle::ModelCache::new());
+    let settings = load_settings();
+    let models = Arc::new(subtitle::ModelCache::with_mode(settings.inference_mode));
     let media = media_server::MediaServer::start()
         .expect("媒体服务器启动失败 (127.0.0.1 端口占用?)");
     eprintln!("[SubPilot] 媒体服务器: 127.0.0.1:{}", media.port());
@@ -139,20 +177,24 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             engine: Mutex::new(subtitle::SubtitleEngine::new(Arc::clone(&models))),
+            player_session: AtomicU64::new(0),
             models,
             batch: Arc::new(BatchState::default()),
             media,
             download,
-            settings: Mutex::new(load_settings()),
+            settings: Mutex::new(settings),
         })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
+            stop_subtitle_engine,
+            set_stream_info,
             get_subtitle_at,
             get_engine_status,
             set_playhead,
             seek_notify,
             get_settings,
             set_settings,
+            get_inference_status,
             get_srt_content,
             write_text_file,
             set_processing_paused,
@@ -181,52 +223,69 @@ fn start_subtitle_engine(
     video_path: String,
     language: Option<String>,
     target: String,
+    session_id: u64,
     state: State<AppState>,
 ) -> Result<String, String> {
     let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+    if state.player_session.load(Ordering::SeqCst) != session_id { return Err("播放会话已切换".into()); }
     engine
         .start(&video_path, language.as_deref(), &target)
         .map(|_| format!("引擎已启动: {}", video_path))
         .map_err(|e| format!("引擎启动失败: {}", e))
 }
 
-/// 获取指定时间点的字幕 (前端每帧调用)
+/// 先登记新会话并停止旧引擎；迟到的旧请求不能停止新视频。
 #[tauri::command]
-fn get_subtitle_at(time_sec: f64, state: State<AppState>) -> Option<subtitle::SubtitleEntry> {
-    state.engine.lock().ok()?.get_at(time_sec)
+fn stop_subtitle_engine(session_id: u64, state: State<AppState>) -> Result<(), String> {
+    let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+    if session_id >= state.player_session.load(Ordering::SeqCst) {
+        state.player_session.store(session_id, Ordering::SeqCst);
+        engine.stop();
+    }
+    Ok(())
 }
 
-/// 获取引擎状态
 #[tauri::command]
-fn get_engine_status(state: State<AppState>) -> subtitle::EngineStatus {
-    state
-        .engine
-        .lock()
-        .map(|e| e.status())
-        .unwrap_or_default()
-}
-
-/// 播放器上报当前位置 (翻译优先级参考)
-#[tauri::command]
-fn set_playhead(t: f64, state: State<AppState>) {
-    if let Ok(e) = state.engine.lock() {
-        e.set_playhead(t);
+fn set_stream_info(seekable: bool, duration: f64, session_id: u64, state: State<AppState>) {
+    if let Ok(engine) = state.engine.lock() {
+        if session_id == state.player_session.load(Ordering::SeqCst) {
+            engine.set_stream_info(seekable, duration);
+        }
     }
 }
 
-/// 播放器拖动进度条后调用: 目标区域没识别就优先补那里
 #[tauri::command]
-fn seek_notify(t: f64, state: State<AppState>) {
-    if let Ok(e) = state.engine.lock() {
-        e.seek_notify(t);
+fn get_subtitle_at(time_sec: f64, session_id: u64, state: State<AppState>) -> Option<subtitle::SubtitleEntry> {
+    let engine = state.engine.lock().ok()?;
+    if session_id != state.player_session.load(Ordering::SeqCst) { return None; }
+    engine.get_at(time_sec)
+}
+
+#[tauri::command]
+fn get_engine_status(session_id: u64, state: State<AppState>) -> subtitle::EngineStatus {
+    let Ok(engine) = state.engine.lock() else { return subtitle::EngineStatus::default(); };
+    if session_id != state.player_session.load(Ordering::SeqCst) { return subtitle::EngineStatus::default(); }
+    engine.status()
+}
+
+#[tauri::command]
+fn set_playhead(t: f64, session_id: u64, state: State<AppState>) {
+    if let Ok(engine) = state.engine.lock() {
+        if session_id == state.player_session.load(Ordering::SeqCst) { engine.set_playhead(t); }
     }
 }
 
-/// 拖动进度条期间暂停识别/翻译 (让核给视频解码), 松手恢复
 #[tauri::command]
-fn set_processing_paused(p: bool, state: State<AppState>) {
-    if let Ok(e) = state.engine.lock() {
-        e.set_paused(p);
+fn seek_notify(t: f64, session_id: u64, state: State<AppState>) {
+    if let Ok(engine) = state.engine.lock() {
+        if session_id == state.player_session.load(Ordering::SeqCst) { engine.seek_notify(t); }
+    }
+}
+
+#[tauri::command]
+fn set_processing_paused(p: bool, session_id: u64, state: State<AppState>) {
+    if let Ok(engine) = state.engine.lock() {
+        if session_id == state.player_session.load(Ordering::SeqCst) { engine.set_paused(p); }
     }
 }
 

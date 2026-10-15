@@ -5,7 +5,7 @@ edition = "2021"
 
 [features]
 # GPU 版构建: npx tauri build -- --features cuda
-# whisper 识别恒走 GPU; llama 翻译按剩余显存/模型体积自适应卸载, 装不下留 CPU
+# 设置中选择自动/CPU/GPU；自动按两模型预算与播放余量分配，优先GPU识别。
 cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
 # 二分诊断用: 单侧 GPU
 cuda-whisper = ["whisper-rs/cuda"]
@@ -18,7 +18,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
 ureq = "2"
-whisper-rs = "0.16.0"
+whisper-rs = { version = "0.16.0", features = ["raw-api"] }
 llama-cpp-2 = "0.1.159"
 
 [build-dependencies]
@@ -32,3 +32,8 @@ tauri-build = { version = "2", features = [] }
 [patch.crates-io]
 whisper-rs-sys = { path = "../third_party/whisper-rs-sys" }
 whisper-rs = { path = "../third_party/whisper-rs" }
+
+# 发版瘦身: llama-cpp-sys-2 的 build.rs 硬编码 CMake RelWithDebInfo, -g 调试信息
+# 会链进最终二进制 (v0.1.2 GPU deb 因此高达 359MB), 剥离最终产物符号
+[profile.release]
+strip = true

@@ -14,14 +14,15 @@ fn main() {
         .join("models/qwen3-4b-q4km.gguf");
     println!("== llama 单侧: {} ==", model_path.display());
     let backend = LlamaBackend::init().expect("llama 初始化失败");
-    let mut mp = LlamaModelParams::default();
+    let mut mp = LlamaModelParams::default().with_n_gpu_layers(0)
+        .with_devices(&[]).expect("配置CPU设备失败");
     // 与应用同策略: 默认 CPU (SUBPILOT_LLAMA_GPU=1 才上 GPU)
     #[cfg(feature = "cuda")]
     {
         use std::num::NonZeroU32;
         let _ = NonZeroU32::new(1);
         if std::env::var("SUBPILOT_LLAMA_GPU").as_deref() == Ok("1") {
-            mp = mp.with_n_gpu_layers(u32::MAX);
+            mp = LlamaModelParams::default().with_n_gpu_layers(u32::MAX);
         }
     }
     let threads = std::thread::available_parallelism()
@@ -32,6 +33,8 @@ fn main() {
     println!("加载 OK");
     let cp = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(2048))
+        .with_offload_kqv(mp.n_gpu_layers() > 0)
+        .with_op_offload(mp.n_gpu_layers() > 0)
         .with_n_threads(threads as i32);
     let mut ctx = model.new_context(&backend, cp).expect("上下文失败");
     let vocab = model.vocab();

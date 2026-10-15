@@ -64,7 +64,13 @@ pub fn extract_audio_16k(video_path: &str, cache_dir: &Path) -> Result<Vec<f32>,
 /// 文件名转储缓存安全字符
 fn sanitize(name: &str) -> String {
     name.chars()
-        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -99,14 +105,27 @@ pub struct SegmentedExtractor {
     dir: PathBuf,
 }
 
-pub fn spawn_segmented_extraction(
+pub fn spawn_segmented_extraction_at(
     video_path: &str,
     cache_dir: &Path,
+    start: f64,
+    length: Option<f64>,
 ) -> Result<SegmentedExtractor, String> {
-    let dir = cache_dir.join(format!("{}.segs", cache_stem(video_path)));
-    // 每次打开重新拉流 (直播源内容在变, 不复用旧块)
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建分段目录失败: {}", e))?;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    // 不删除同源旧目录：每次抽取有唯一目录，Drop只清理自身。
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = cache_dir.join(format!(
+        "{}.{}.{}.{}.segs",
+        cache_stem(video_path),
+        std::process::id(),
+        nonce,
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&dir).map_err(|e| format!("创建分段目录失败: {}", e))?;
 
     let ffmpeg = paths::find_ffmpeg();
     let mut cmd = Command::new(&ffmpeg);
@@ -114,31 +133,51 @@ pub fn spawn_segmented_extraction(
     let is_url = video_path.starts_with("http://") || video_path.starts_with("https://");
     if is_url {
         cmd.args([
-            "-reconnect", "1",
-            "-reconnect_streamed", "1",
-            "-reconnect_delay_max", "5",
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "5",
         ]);
     }
+    if start > 0.0 {
+        cmd.args(["-ss", &format!("{:.6}", start)]);
+    }
     cmd.args([
-        "-i", video_path,
-        "-vn", "-ac", "1", "-ar", "16000",
-        "-f", "segment",
-        "-segment_time", "30",
-        "-segment_start_number", "0",
-        "-segment_format", "wav",
+        "-i",
+        video_path,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "segment",
+        "-segment_time",
+        &format!("{}", SEGMENT_SEC),
+        "-segment_start_number",
+        "0",
+        "-segment_format",
+        "wav",
     ]);
+    if let Some(length) = length {
+        cmd.args(["-t", &format!("{:.6}", length)]);
+    }
     let pattern = dir.join("c%05d.wav");
     cmd.arg(pattern.to_str().unwrap());
-    cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let child = cmd
-        .spawn()
-        .map_err(|e| format!("ffmpeg 启动失败({}): {}", ffmpeg, e))?;
+    let child = cmd.spawn().map_err(|e| {
+        let _ = std::fs::remove_dir_all(&dir);
+        format!("ffmpeg 启动失败({}): {}", ffmpeg, e)
+    })?;
     Ok(SegmentedExtractor { child, dir })
 }
 
@@ -150,16 +189,100 @@ impl SegmentedExtractor {
 
     /// ffmpeg 是否已退出 (流结束/出错)
     pub fn has_ended(&mut self) -> bool {
-        self.child
-            .try_wait()
-            .map(|s| s.is_some())
-            .unwrap_or(true)
+        self.child.try_wait().map(|s| s.is_some()).unwrap_or(true)
+    }
+
+    /// 失败退出不能冒充正常的点播结尾。
+    pub fn check_exit(&mut self) -> Result<(), String> {
+        if let Some(status) = self.child.try_wait().map_err(|e| e.to_string())? {
+            if !status.success() {
+                return Err(format!("在线流抽取失败: ffmpeg {}", status));
+            }
+        }
+        Ok(())
+    }
+
+    /// 推理长期暂停或跟不上直播时设磁盘上限，避免无限堆积分段。
+    pub fn check_backlog(&self) -> Result<(), String> {
+        let bytes: u64 = std::fs::read_dir(&self.dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .filter_map(|e| e.metadata().ok())
+            .map(|m| m.len())
+            .sum();
+        if bytes > 128 * 1024 * 1024 {
+            return Err("音轨积压超过128MB，请恢复处理或重新打开视频".into());
+        }
+        Ok(())
     }
 
     /// 停止抽取 (引擎停止/出错时)
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+impl Drop for SegmentedExtractor {
+    fn drop(&mut self) {
+        self.kill();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod pipeline_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    #[ignore = "需要SUBPILOT_TEST_HLS_URL或本地8765 Sintel测试服务"]
+    fn same_source_has_isolated_directories_and_drop_reaps_children() {
+        let url = std::env::var("SUBPILOT_TEST_HLS_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8765/sintel/index.m3u8".into());
+        let mut a =
+            spawn_segmented_extraction_at(&url, &std::env::temp_dir(), 0.0, Some(45.0)).unwrap();
+        let mut b =
+            spawn_segmented_extraction_at(&url, &std::env::temp_dir(), 280.0, Some(32.1)).unwrap();
+        let dir_a = a.dir.clone();
+        let dir_b = b.dir.clone();
+        assert_ne!(dir_a, dir_b);
+        let limit = Instant::now() + Duration::from_secs(15);
+        while !(a.has_ended() && b.has_ended()) {
+            assert!(Instant::now() < limit, "本地HLS抽取超时");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        a.check_exit().unwrap();
+        b.check_exit().unwrap();
+        let window_tail = read_wav_16k(&a.chunk_path(1)).unwrap();
+        assert!((window_tail.len() as f64 / 16000.0 - 15.0).abs() < 0.1);
+        assert!(!a.chunk_path(2).exists());
+        let samples = read_wav_16k(&b.chunk_path(0)).unwrap();
+        assert!((samples.len() as f64 / 16000.0 - 30.0).abs() < 0.1);
+        let tail = read_wav_16k(&b.chunk_path(1)).unwrap();
+        // 从280秒准确跳转后只剩约32秒，不能仍抽取原片开头。
+        assert!(tail.len() > 16000 && tail.len() < 3 * 16000);
+        drop(a);
+        assert!(!dir_a.exists());
+        assert!(dir_b.exists());
+        let pid = b.child.id();
+        drop(b);
+        assert!(!dir_b.exists());
+        #[cfg(target_os = "linux")]
+        assert!(!PathBuf::from(format!("/proc/{}", pid)).exists());
+    }
+
+    #[test]
+    #[ignore = "需要本地8765 Sintel测试服务"]
+    fn dropping_a_running_extractor_reaps_it() {
+        let input = "http://127.0.0.1:8765/sintel/index.m3u8";
+        let a = spawn_segmented_extraction_at(input, &std::env::temp_dir(), 0.0, None).unwrap();
+        let dir = a.dir.clone();
+        let pid = a.child.id();
+        drop(a);
+        assert!(!dir.exists());
+        #[cfg(target_os = "linux")]
+        assert!(!PathBuf::from(format!("/proc/{}", pid)).exists());
     }
 }
 
@@ -178,12 +301,9 @@ fn parse_wav_f32(data: &[u8]) -> Result<Vec<f32>, String> {
 
     while pos + 8 <= data.len() {
         let chunk_id = &data[pos..pos + 4];
-        let chunk_size = u32::from_le_bytes([
-            data[pos + 4],
-            data[pos + 5],
-            data[pos + 6],
-            data[pos + 7],
-        ]) as usize;
+        let chunk_size =
+            u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+                as usize;
 
         match chunk_id {
             b"data" => {

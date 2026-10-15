@@ -12,6 +12,7 @@ use whisper_rs::{
 
 pub struct WhisperEngine {
     context: WhisperContext,
+    on_gpu: bool,
 }
 
 /// 单条识别结果 (带时间轴)
@@ -50,10 +51,34 @@ pub struct WhisperParams {
 impl WhisperEngine {
     /// 加载 GGML 格式的 whisper 模型
     pub fn new(model_path: &std::path::Path) -> Result<Self, String> {
+        Self::with_device(
+            model_path,
+            cfg!(any(feature = "cuda", feature = "cuda-whisper")),
+        )
+    }
+
+    pub fn on_gpu(&self) -> bool {
+        self.on_gpu
+    }
+
+    pub fn with_device(model_path: &std::path::Path, use_gpu: bool) -> Result<Self, String> {
+        let on_gpu = use_gpu && cfg!(any(feature = "cuda", feature = "cuda-whisper"));
+        match Self::load(model_path, on_gpu) {
+            Ok(engine) => Ok(engine),
+            Err(e) if on_gpu => {
+                eprintln!("[SubPilot] Whisper GPU加载失败({e})，回退CPU");
+                Self::load(model_path, false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn load(model_path: &std::path::Path, on_gpu: bool) -> Result<Self, String> {
         if !model_path.exists() {
             return Err(format!("模型不存在: {}", model_path.display()));
         }
         let mut ctx_params = WhisperContextParameters::default();
+        ctx_params.use_gpu(on_gpu).gpu_device(0);
         // DTW token 级时间戳: 音乐/静音开场时 whisper 段级时间戳会整体前移+拉伸
         // (实测语音 1.75s 才开始, 段起点却报 0.00), 造成"字幕比说话早"。
         // DTW 按声学对齐纠正; 注意与 flash_attn 互斥(默认关, 勿开)。
@@ -66,8 +91,27 @@ impl WhisperEngine {
         });
         let context = WhisperContext::new_with_params(model_path.to_str().unwrap(), ctx_params)
             .map_err(|e| format!("Whisper 模型加载失败: {:?}", e))?;
-
-        Ok(Self { context })
+        // whisper无GPU时可能静默使用CPU；context初始化后注册表已经就绪。
+        let on_gpu = on_gpu
+            && unsafe {
+                use whisper_rs::whisper_rs_sys as sys;
+                // 只查询库持有的设备句柄，不解引用；句柄随后端注册表存活。
+                !sys::wsp_ggml_backend_dev_by_type(
+                    sys::wsp_ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU,
+                )
+                .is_null()
+                    || !sys::wsp_ggml_backend_dev_by_type(
+                        sys::wsp_ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU,
+                    )
+                    .is_null()
+            };
+        if on_gpu {
+            // 包括首次识别所需的状态/计算缓冲；可恢复的分配错误同样触发CPU重试。
+            let _probe = context
+                .create_state()
+                .map_err(|e| format!("Whisper GPU状态初始化失败: {:?}", e))?;
+        }
+        Ok(Self { context, on_gpu })
     }
 
     /// 找模型文件

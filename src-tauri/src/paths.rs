@@ -97,7 +97,13 @@ pub fn srt_cache_path(video: &str) -> PathBuf {
             .unwrap_or("stream");
         let stem: String = stem
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let dir = data_dir().join("srt");
         let _ = std::fs::create_dir_all(&dir);

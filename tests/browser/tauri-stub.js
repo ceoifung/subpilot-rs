@@ -1,0 +1,30 @@
+// 仅由/player-repro注入，不进入桌面应用；播放/拖拽仍执行真实前端代码。
+(() => {
+  let next = 0;
+  let settings = { ask_language: true, source_lang: 'en', target_lang: '简体中文', inference_mode: 'auto' };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback(callback, once = false) {
+      const id = ++next;
+      window[`_${id}`] = value => { callback?.(value); if (once) delete window[`_${id}`]; };
+      return id;
+    },
+    unregisterCallback(id) { delete window[`_${id}`]; },
+    convertFileSrc(path) { return path; },
+    async invoke(command, args) {
+      if (command === 'get_settings') return { ...settings };
+      if (command === 'set_settings') { settings = { ...args.settings }; return null; }
+      if (command === 'get_inference_status') return { active_mode: 'auto', whisper: 'pending', translate: 'pending', plan: null, notes: ['浏览器测试无AI后端'] };
+      if (command === 'get_model_status') return [{ rel: 'browser-test', display: '浏览器播放测试', missing: false }];
+      if (command === 'get_playlist') return [];
+      if (command === 'get_batch_status') return { running: false, total: 0, done: 0, failed: 0, files: [] };
+      if (command === 'get_engine_status') return {};
+      if (command === 'get_subtitle_at') return null;
+      if (command === 'start_subtitle_engine') return '浏览器播放测试（Tauri/AI为空实现）';
+      if (command === 'get_media_url') throw new Error('复现页请使用HTTP视频流');
+      if (command === 'plugin:event|listen') return ++next;
+      return null;
+    },
+  };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+})();

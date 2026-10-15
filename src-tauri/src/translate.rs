@@ -5,7 +5,7 @@ use crate::paths;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::params::LlamaModelParams;
+use llama_cpp_2::model::params::{LlamaModelParams, LlamaSplitMode};
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::token::LlamaToken;
 use serde_json::Value;
@@ -20,6 +20,14 @@ pub const ABORTED: &str = "__subpilot_aborted__";
 
 /// 批次/生成的中止条件: (seek 世代号, 批次开始时的快照)
 pub type AbortCheck<'a> = Option<(&'a Arc<AtomicU64>, u64)>;
+
+fn cpu_model_params() -> Result<LlamaModelParams, String> {
+    // 0层仅限制权重；空设备列表还要排除GPU算子/计算缓冲。
+    LlamaModelParams::default()
+        .with_n_gpu_layers(0)
+        .with_devices(&[])
+        .map_err(|e| format!("配置CPU翻译设备失败: {:?}", e))
+}
 
 pub struct TranslateEngine {
     backend: LlamaBackend, // llama.cpp 需要全局初始化
@@ -36,100 +44,55 @@ pub struct TranslationResult {
     pub zh: String,
 }
 
-/// 探测 NVIDIA 显卡剩余显存 (GB); 无显卡/查询失败返回 0
-#[cfg(feature = "cuda")]
-fn free_vram_gb() -> f64 {
-    let out = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
-        .output();
-    match out {
-        Ok(o) if o.status.success() => {
-            let s = String::from_utf8_lossy(&o.stdout);
-            s.lines()
-                .next()
-                .and_then(|l| l.trim().parse::<f64>().ok())
-                .unwrap_or(0.0)
-                / 1024.0
-        }
-        _ => 0.0,
-    }
-}
-
 impl TranslateEngine {
-    /// 加载 GGUF 格式模型
+    /// 独立诊断例兼容旧环境变量；应用由ModelCache的设备计划显式调用with_device。
     pub fn new(model_path: &std::path::Path) -> Result<Self, String> {
+        Self::with_device(
+            model_path,
+            std::env::var("SUBPILOT_LLAMA_GPU").as_deref() == Ok("1"),
+        )
+    }
+
+    pub fn on_gpu(&self) -> bool {
+        self.on_gpu
+    }
+
+    pub fn with_device(model_path: &std::path::Path, use_gpu: bool) -> Result<Self, String> {
         if !model_path.exists() {
             return Err(format!("翻译模型不存在: {}", model_path.display()));
         }
 
         let backend = LlamaBackend::init().map_err(|e| format!("llama 初始化失败: {:?}", e))?;
-        let mut model_params = LlamaModelParams::default();
-        // Python 版同款策略: 8GB 级显卡显存留给识别(GPU) + 视频解码/合成(WSLg 也吃 GPU),
-        // 翻译默认走 CPU — 预跑机制下 CPU 翻译追得上播放, 且不再与播放抢 GPU(拖拽卡顿主因)。
-        // 大显存用户可 SUBPILOT_LLAMA_GPU=1 强制翻译上 GPU。
-        #[cfg(feature = "cuda")]
-        {
-            let force_gpu = std::env::var("SUBPILOT_LLAMA_GPU").as_deref() == Ok("1");
-            if force_gpu {
-                let free = free_vram_gb();
-                let file_gb = std::fs::metadata(model_path)
-                    .map(|m| m.len() as f64 / 1024.0 / 1024.0 / 1024.0)
-                    .unwrap_or(0.0);
-                // 权重之外还有 KV cache / 计算缓冲, 经验余量 ~1.5GB
-                if free >= file_gb + 1.5 {
-                    eprintln!(
-                        "[SubPilot] SUBPILOT_LLAMA_GPU=1 且剩余显存 {:.1}GB ≥ 模型 {:.1}GB+余量, 翻译卸载到 GPU",
-                        free, file_gb
-                    );
-                    model_params = model_params.with_n_gpu_layers(u32::MAX);
-                } else {
-                    eprintln!(
-                        "[SubPilot] 剩余显存 {:.1}GB 装不下 {:.1}GB 翻译模型, 留在 CPU",
-                        free, file_gb
-                    );
+        let mut on_gpu = use_gpu
+            && cfg!(any(feature = "cuda", feature = "cuda-llama"))
+            && backend.supports_gpu_offload();
+        let model_params = if on_gpu {
+            LlamaModelParams::default()
+                .with_n_gpu_layers(u32::MAX)
+                .with_split_mode(LlamaSplitMode::None)
+                .with_main_gpu(0)
+        } else {
+            cpu_model_params()?
+        };
+        let loaded = LlamaModel::load_from_file(&backend, model_path, &model_params)
+            .map_err(|e| format!("{:?}", e))
+            .and_then(|model| {
+                if on_gpu {
+                    // 提前验证KV/计算缓冲也能分配，避免仅权重成功就认为GPU可用。
+                    let _probe = model
+                        .new_context(&backend, Self::context_params(true, 4096))
+                        .map_err(|e| format!("GPU上下文初始化失败: {:?}", e))?;
                 }
-            } else {
-                eprintln!("[SubPilot] 翻译走 CPU (显存留给识别+视频; SUBPILOT_LLAMA_GPU=1 可强制 GPU)");
-            }
-        }
-        // 实际是否卸载 GPU (回退 CPU 后为 false), 决定推理线程数
-        let mut on_gpu = false;
-        #[cfg(feature = "cuda")]
-        {
-            let force_gpu = std::env::var("SUBPILOT_LLAMA_GPU").as_deref() == Ok("1");
-            if force_gpu {
-                let free = free_vram_gb();
-                let file_gb = std::fs::metadata(model_path)
-                    .map(|m| m.len() as f64 / 1024.0 / 1024.0 / 1024.0)
-                    .unwrap_or(0.0);
-                // 权重之外还有 KV cache / 计算缓冲, 经验余量 ~1.5GB
-                if free >= file_gb + 1.5 {
-                    eprintln!(
-                        "[SubPilot] SUBPILOT_LLAMA_GPU=1 且剩余显存 {:.1}GB ≥ 模型 {:.1}GB+余量, 翻译卸载到 GPU",
-                        free, file_gb
-                    );
-                    model_params = model_params.with_n_gpu_layers(u32::MAX);
-                    on_gpu = true;
-                } else {
-                    eprintln!(
-                        "[SubPilot] 剩余显存 {:.1}GB 装不下 {:.1}GB 翻译模型, 留在 CPU",
-                        free, file_gb
-                    );
-                }
-            } else {
-                eprintln!("[SubPilot] 翻译走 CPU (显存留给识别+视频; SUBPILOT_LLAMA_GPU=1 可强制 GPU)");
-            }
-        }
-        let model = match LlamaModel::load_from_file(&backend, model_path, &model_params) {
+                Ok(model)
+            });
+        let model = match loaded {
             Ok(m) => m,
-            #[cfg(feature = "cuda")]
-            Err(e) => {
+            Err(e) if on_gpu => {
                 eprintln!("[SubPilot] 翻译模型 GPU 加载失败({:?}), 回退 CPU 重载", e);
                 on_gpu = false;
-                LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default())
+                LlamaModel::load_from_file(&backend, model_path, &cpu_model_params()?)
                     .map_err(|e| format!("模型加载失败: {:?}", e))?
             }
-            #[cfg(not(feature = "cuda"))]
             Err(e) => return Err(format!("模型加载失败: {:?}", e)),
         };
 
@@ -190,23 +153,33 @@ impl TranslateEngine {
         self.parse_json(&output, entries.len())
     }
 
-    /// LLM 推理 (贪心解码; 每批新建 context, 无状态); 逐 token 检查中止
-    fn generate(&self, prompt: &str, max_tokens: u32, cancel: AbortCheck) -> Result<String, String> {
+    fn context_params(on_gpu: bool, n_ctx: u32) -> LlamaContextParams {
         // 线程策略: CPU 模式给足线程追赶播放(Python 版 cpu-2, 预跑追得上);
         // GPU 模式限 8 线程留核给识别/视频解码/UI
-        let threads = if self.on_gpu {
+        let threads = if on_gpu {
             8
         } else {
             std::thread::available_parallelism()
                 .map(|n| n.get().saturating_sub(2).clamp(4, 32))
                 .unwrap_or(8)
         };
-        let ctx_params = LlamaContextParams::default()
-            .with_n_ctx(NonZeroU32::new(self.n_ctx))
-            .with_n_threads(threads as i32);
+        LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(n_ctx))
+            .with_offload_kqv(on_gpu)
+            .with_op_offload(on_gpu)
+            .with_n_threads(threads as i32)
+    }
+
+    /// LLM 推理 (贪心解码; 每批新建 context, 无状态); 逐 token 检查中止
+    fn generate(
+        &self,
+        prompt: &str,
+        max_tokens: u32,
+        cancel: AbortCheck,
+    ) -> Result<String, String> {
         let mut ctx = self
             .model
-            .new_context(&self.backend, ctx_params)
+            .new_context(&self.backend, Self::context_params(self.on_gpu, self.n_ctx))
             .map_err(|e| format!("创建上下文失败: {:?}", e))?;
 
         let vocab = self.model.vocab();

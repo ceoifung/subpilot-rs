@@ -35,6 +35,7 @@
       <button id="btnBatch" title="批量导出">📦 批量</button>
       <button id="btnExport" title="导出SRT">💾 导出</button>
       <button id="btnPlaylist" title="播放列表">📋 列表</button>
+      <button id="btnInference" title="AI推理设备设置">⚙ AI</button>
     </header>
 
     <!-- 视频区 -->
@@ -43,6 +44,11 @@
       <div id="subtitleOverlay" class="subtitle-overlay">
         <div id="subOrig" class="sub-orig"></div>
         <div id="subZh" class="sub-zh"></div>
+      </div>
+      <!-- 缓冲状态指示；seek保留帧由播放器控制器管理 -->
+      <div id="videoLoading" class="video-loading">
+        <div class="spinner"></div>
+        <span id="loadingText">缓冲中…</span>
       </div>
       <div id="dropHint" class="drop-hint">
         <div class="splash">
@@ -71,8 +77,27 @@
 
     <!-- 状态栏 -->
     <div id="statusBar" class="status-bar">
-      <span id="statusText">就绪 · 拖入视频开始</span>
-      <div id="statusProgress" class="status-progress"></div>
+      <span id="statusText" role="status">正在读取AI模型状态…</span>
+      <div id="statusProgress" class="status-progress" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+    </div>
+
+    <div id="inferenceOverlay" class="batch-overlay" style="display:none">
+      <section class="batch-panel inference-panel" role="dialog" aria-modal="true" aria-labelledby="inferenceTitle">
+        <div class="batch-head"><span id="inferenceTitle">AI推理设备</span></div>
+        <div class="lang-form">
+          <label class="lang-row"><span>运行模式</span>
+            <select id="inferenceMode" disabled>
+              <option value="auto">自动（推荐）</option>
+              <option value="cpu">CPU：识别和翻译</option>
+              <option value="gpu">GPU：识别和翻译</option>
+            </select>
+          </label>
+          <p class="lang-hint">自动模式根据可用显存和两个模型的开销选择设备，并为视频播放留出余量；显存受限时优先GPU识别。GPU模式尝试加速两个模型，模型加载失败时回退CPU。</p>
+          <p id="inferenceStatus" class="inference-status" aria-live="polite">正在读取设备状态…</p>
+          <p id="inferenceNotice" class="lang-hint" aria-live="polite">修改后自动保存，重启应用生效。</p>
+        </div>
+        <div class="batch-actions"><button id="inferenceClose" class="batch-btn">关闭</button></div>
+      </section>
     </div>
 
     <!-- 模型下载引导 (缺模型时显示) -->

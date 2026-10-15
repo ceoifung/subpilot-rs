@@ -3,6 +3,8 @@ import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import Hls from 'hls.js';
+import { PlayerController } from './player-controller.mjs';
+import { ModelLoadingIndicator } from './model-loading.mjs';
 
 // ===== DOM =====
 const $ = id => document.getElementById(id);
@@ -13,12 +15,44 @@ const seekBar = $('seekBar');
 const timeLabel = $('timeLabel');
 const statusText = $('statusText');
 const statusBar = $('statusBar');
+const modelLoadingIndicator = new ModelLoadingIndicator(statusBar, statusText, $('statusProgress'));
 
 // ===== 状态 =====
 let subDelay = 0;        // 字幕同步偏移(秒, 正=延后)
 let bilingual = true;
 let lastPlayheadReport = 0;
-let seeking = false;
+let mediaSession = Date.now();
+let subtitleActive = false;
+let streamInfo = null;
+const playerInvoke = (command, args = {}) => invoke(command, { ...args, sessionId: mediaSession });
+// 画布只显示跳转前的最后一帧，避免主动隐藏视频造成黑闪。
+const seekFrame = document.createElement('canvas');
+seekFrame.className = 'seek-frame';
+video.after(seekFrame);
+let processingQueue = Promise.resolve();
+const player = new PlayerController(video, {
+  processing: p => {
+    const sessionId = mediaSession;
+    processingQueue = processingQueue.catch(() => {}).then(() => invoke('set_processing_paused', { p, sessionId }));
+    processingQueue.catch(() => {});
+  },
+  notify: t => playerInvoke('seek_notify', { t }).catch(() => {}),
+  freeze: () => {
+    if (seekFrame.classList.contains('show') || !video.videoWidth || video.readyState < 2) return;
+    try {
+      seekFrame.width = video.videoWidth;
+      seekFrame.height = video.videoHeight;
+      seekFrame.getContext('2d').drawImage(video, 0, 0);
+      seekFrame.classList.add('show');
+    } catch (_) { seekFrame.classList.remove('show'); }
+  },
+  thaw: () => seekFrame.classList.remove('show'),
+});
+function reportStreamInfo(info) {
+  streamInfo = info;
+  player.live = !info.seekable;
+  if (subtitleActive) playerInvoke('set_stream_info', info).catch(() => {});
+}
 
 // ===== 启动: 预载模型, 打开视频零等待 =====
 invoke('preload_models').catch(() => {});
@@ -114,9 +148,33 @@ $('btnOpen').addEventListener('click', async () => {
 });
 
 // ===== 在线视频地址: 回车直接播放 (m3u8 用 hls.js 走 MSE, 不依赖 GStreamer HLS) =====
+let sourceAbort = null;
 let hlsPlayer = null;
+let hlsRetryTimer = null;
 function destroyHls() {
+  clearTimeout(hlsRetryTimer);
+  clearTimeout(stallTimer);
   if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+}
+// 原生HLS也解析媒体清单，不能用duration把直播窗口当作完整点播。
+async function inspectNativeHls(url, session, signal, depth = 0) {
+  if (depth > 4) throw new Error('HLS主清单嵌套过深');
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`HLS清单加载失败: ${response.status}`);
+  const text = await response.text();
+  if (text.length > 1024 * 1024 || !text.trimStart().startsWith('#EXTM3U')) throw new Error('无效HLS清单');
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  const variant = lines.findIndex(line => line.startsWith('#EXT-X-STREAM-INF:'));
+  if (variant >= 0) {
+    const uri = lines.slice(variant + 1).find(line => line && !line.startsWith('#'));
+    if (!uri) throw new Error('HLS主清单缺少媒体地址');
+    return inspectNativeHls(new URL(uri, response.url || url).href, session, signal, depth + 1);
+  }
+  if (session !== mediaSession || signal.aborted) return;
+  const ended = lines.includes('#EXT-X-ENDLIST');
+  const duration = lines.filter(line => line.startsWith('#EXTINF:'))
+    .reduce((sum, line) => sum + (Number.parseFloat(line.slice(8)) || 0), 0);
+  reportStreamInfo({ seekable: ended && duration > 0, duration: ended ? duration : 0 });
 }
 function attachRemoteSource(url) {
   destroyHls();
@@ -125,24 +183,137 @@ function attachRemoteSource(url) {
     video.src = url; // 直链 (mp4/webm...) 交给原生播放
     return;
   }
-  if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = url; // 原生支持 HLS 时优先原生 (可 seek 体验更好)
+  if (!Hls.isSupported() && video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = url;
+    const session = mediaSession;
+    const signal = sourceAbort.signal;
+    const timer = setTimeout(() => { if (session === mediaSession) sourceAbort.abort(); }, 10000);
+    inspectNativeHls(url, session, signal).catch(() => {
+      // 清单未知时保持顺序识别，不误判为可回拉点播。
+      if (session === mediaSession) reportStreamInfo({ seekable: false, duration: 0 });
+    }).finally(() => clearTimeout(timer));
     return;
   }
   if (!Hls.isSupported()) {
     statusText.textContent = '⚠ 当前环境不支持 HLS 播放 (缺 MSE)';
     return;
   }
-  hlsPlayer = new Hls({ maxBufferLength: 30 });
-  hlsPlayer.on(Hls.Events.ERROR, (_e, data) => {
-    if (data.fatal) {
-      statusText.textContent = `⚠ HLS 播放错误: ${data.details}`;
+  const session = mediaSession;
+  const hls = hlsPlayer = new Hls({
+    maxBufferLength: 60,
+    backBufferLength: 90,
+    enableWorker: true,
+    lowLatencyMode: false,
+  });
+  // 错误自愈设上限: 无限重试会在源不可达时形成重试风暴拖死界面
+  let netRetries = 0, mediaRetries = 0;
+  hls.on(Hls.Events.ERROR, (_e, data) => {
+    if (session !== mediaSession || hls !== hlsPlayer) return;
+    if (!data.fatal) return;
+    if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
+      netRetries += 1;
+      statusText.textContent = `⚠ HLS 网络错误, 第 ${netRetries}/3 次重试...`;
+      hlsRetryTimer = setTimeout(() => {
+        if (session === mediaSession && hls === hlsPlayer) hls.startLoad(video.currentTime);
+      }, 2000);
+    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+      mediaRetries += 1;
+      statusText.textContent = `⚠ HLS 媒体错误, 恢复 ${mediaRetries}/2...`;
+      hlsPlayer.recoverMediaError();
+    } else {
+      statusText.textContent = '⚠ 流加载失败 (网络过慢或地址不可达), 可更换地址或稍后重试';
+      player.reset();
+      subtitleActive = false;
+      playerInvoke('stop_subtitle_engine').catch(() => {});
       destroyHls();
     }
+  });
+  // 有数据到达即重置重试计数 (网络恢复了)
+  hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
+    if (session === mediaSession && hls === hlsPlayer) {
+      reportStreamInfo({ seekable: !data.details.live, duration: data.details.live ? 0 : data.details.totalduration });
+    }
+  });
+  hls.on(Hls.Events.FRAG_BUFFERED, () => { netRetries = 0; mediaRetries = 0; });
+  hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+    if (session === mediaSession && hls === hlsPlayer && player.wantPlay) player.play();
   });
   hlsPlayer.loadSource(url);
   hlsPlayer.attachMedia(video);
 }
+
+// ===== 缓冲状态：保持原画面，跳转画面由媒体帧回调确认 =====
+const loadingBox = $('videoLoading');
+const loadingText = $('loadingText');
+let loadingTimer = null;   // 300ms 防抖: 正常换段不闪遮罩
+let loadingShownAt = 0;    // 遮罩停留时长 → 判定网络慢
+function bufferedAt(t) {
+  const b = video.buffered;
+  for (let i = 0; i < b.length; i++) {
+    if (t >= b.start(i) && t <= b.end(i)) return true;
+  }
+  return false;
+}
+function showLoading(text) {
+  clearTimeout(loadingTimer);
+  loadingTimer = setTimeout(() => {
+    loadingText.textContent = text || '缓冲中…';
+    loadingBox.classList.add('show');
+    loadingShownAt = Date.now();
+  }, 300);
+}
+function hideLoading() {
+  clearTimeout(loadingTimer);
+  loadingBox.classList.remove('show');
+  loadingShownAt = 0;
+}
+// 缓冲等待超过 3s 且当前点无数据 → 明确提示是网络/源的问题 (区别于程序卡死)
+setInterval(() => {
+  if (!loadingShownAt || video.paused) return;
+  if (Date.now() - loadingShownAt > 3000 && !bufferedAt(video.currentTime)) {
+    loadingText.textContent = hlsPlayer
+      ? '网络较慢或流不可达, 正在等待数据… (程序仍在运行)'
+      : '解码缓冲中…';
+  }
+}, 1000);
+video.addEventListener('seeking', () => {
+  showLoading('定位中…');
+});
+video.addEventListener('waiting', () => showLoading('缓冲中…'));
+video.addEventListener('stalled', () => showLoading('缓冲中…'));
+video.addEventListener('playing', hideLoading);
+video.addEventListener('seeked', () => {
+  if (bufferedAt(video.currentTime)) hideLoading();
+  else showLoading('缓冲中…');
+});
+
+// seek 自愈看门狗: 拖拽/快进到未缓冲位置后, 若 4 秒仍取不到当前点的数据
+// (WebKit MSE 偶发衔接停滞, 画面停在上一帧), 让 hls 从当前点重新定位拉流 (最多 2 次)
+let stallTimer = null;
+let stallRetries = 0;
+function armStallWatchdog() {
+  clearTimeout(stallTimer);
+  const hls = hlsPlayer, session = mediaSession;
+  stallTimer = setTimeout(() => {
+    if (session !== mediaSession || hls !== hlsPlayer || !hls || !video.currentTime) return;
+    const b = video.buffered;
+    for (let i = 0; i < b.length; i++) {
+      if (video.currentTime >= b.start(i) && video.currentTime <= b.end(i)) return; // 有数据, 单纯解码慢
+    }
+    if (stallRetries < 2) {
+      stallRetries += 1;
+      statusText.textContent = `⏳ 定位中, 重新拉流 (${stallRetries}/2)...`;
+      loadingText.textContent = '重新定位拉流…';
+      hlsPlayer.startLoad(video.currentTime);
+    } else {
+      statusText.textContent = '⚠ 流响应过慢 (网络或源受限), 建议更换地址';
+      loadingText.textContent = '网络较慢或流不可达 (程序仍在运行, 可更换地址)';
+    }
+  }, 4000);
+}
+video.addEventListener('waiting', () => { if (hlsPlayer) armStallWatchdog(); });
+video.addEventListener('stalled', () => { if (hlsPlayer) armStallWatchdog(); });
+video.addEventListener('playing', () => { clearTimeout(stallTimer); stallRetries = 0; });
 
 $('urlInput').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
@@ -164,10 +335,12 @@ getCurrentWebview().onDragDropEvent(event => {
 });
 
 // ===== 应用配置: 后端 settings.json (与 playlist.json 同目录), 不依赖 localStorage =====
-let settings = { ask_language: true, source_lang: '', target_lang: '简体中文' };
+let settings = { ask_language: true, source_lang: '', target_lang: '简体中文', inference_mode: 'auto' };
+let savedInferenceMode = 'auto';
 async function loadSettings() {
   try {
-    settings = await invoke('get_settings');
+    settings = { ...settings, ...await invoke('get_settings') };
+    savedInferenceMode = settings.inference_mode;
     if (settings.source_lang !== null && [...$('langSelect').options].some(o => o.value === settings.source_lang)) {
       $('langSelect').value = settings.source_lang;
     }
@@ -177,10 +350,64 @@ async function loadSettings() {
     $('askLangChk').checked = settings.ask_language;
   } catch (e) { /* 后端未就绪时用默认值 */ }
 }
+let settingsSaveQueue = Promise.resolve();
+let settingsSaveRevision = 0;
+let modeSavesPending = 0;
 function saveSettings() {
-  invoke('set_settings', { settings }).catch(e => console.warn('保存配置失败:', e));
+  const snapshot = { ...settings };
+  const revision = ++settingsSaveRevision;
+  settingsSaveQueue = settingsSaveQueue.catch(() => {}).then(async () => {
+    await invoke('set_settings', { settings: snapshot });
+    savedInferenceMode = snapshot.inference_mode;
+    if (revision === settingsSaveRevision) await refreshInferenceStatus();
+  }).catch(e => {
+    // 仅最后一次保存失败才回滚；较新的快照仍排队时不能撤回它的设备选择。
+    if (revision === settingsSaveRevision) {
+      settings.inference_mode = savedInferenceMode;
+      $('inferenceMode').value = savedInferenceMode;
+      $('inferenceNotice').textContent = `保存失败：${e}`;
+    }
+    throw e;
+  });
+  settingsSaveQueue.catch(e => console.warn('保存配置失败:', e));
+  return settingsSaveQueue;
 }
-loadSettings();
+const settingsReady = loadSettings();
+
+// 设备策略由后端在启动时确定；保存后提示重启，避免并发加载新旧模型。
+async function refreshInferenceStatus() {
+  const modeLabels = { auto: '自动', cpu: 'CPU', gpu: 'GPU' };
+  const deviceLabels = { pending: '尚未加载', loading: '加载中', cpu: 'CPU', gpu: 'GPU', error: '加载失败' };
+  try {
+    const state = await invoke('get_inference_status');
+    $('inferenceStatus').textContent = `本次运行：${modeLabels[state.active_mode]}\n识别设备配置：${deviceLabels[state.whisper]} · 翻译设备配置：${deviceLabels[state.translate]}`
+      + (state.plan ? `\n${state.plan.reason}` : '')
+      + (state.notes?.length ? `\n${state.notes.join('\n')}` : '');
+    $('inferenceNotice').textContent = state.active_mode !== settings.inference_mode
+      ? '已保存，重启应用后使用新模式；本次运行继续使用上面的设备配置。'
+      : '修改后自动保存，重启应用生效。';
+  } catch (e) { $('inferenceStatus').textContent = `无法读取设备状态：${e}`; }
+}
+$('btnInference').addEventListener('click', async () => {
+  await settingsReady;
+  $('inferenceMode').value = settings.inference_mode;
+  $('inferenceMode').disabled = modeSavesPending > 0;
+  $('inferenceOverlay').style.display = 'flex';
+  refreshInferenceStatus();
+});
+$('inferenceClose').addEventListener('click', () => { $('inferenceOverlay').style.display = 'none'; });
+$('inferenceOverlay').addEventListener('keydown', e => {
+  if (e.key === 'Escape') $('inferenceOverlay').style.display = 'none';
+});
+$('inferenceMode').addEventListener('change', async () => {
+  settings.inference_mode = $('inferenceMode').value;
+  modeSavesPending++;
+  $('inferenceMode').disabled = true;
+  try {
+    await saveSettings();
+  } catch (_) { /* 保存队列统一处理回滚及提示 */ }
+  finally { modeSavesPending--; $('inferenceMode').disabled = modeSavesPending > 0; }
+});
 // 顶栏直接改语言 = 修改默认值, 同步落盘 (弹窗确认路径在各自处理函数里保存)
 $('langSelect').addEventListener('change', () => {
   settings.source_lang = $('langSelect').value;
@@ -240,118 +467,120 @@ $('askLangChk').addEventListener('change', () => {
 
 // ===== 加载视频 (本地路径或 http/https 直链) =====
 async function loadVideo(path) {
-  const remote = /^https?:\/\//i.test(path);
+  const session = ++mediaSession;
+  sourceAbort?.abort();
+  sourceAbort = new AbortController();
+  subtitleActive = false;
+  streamInfo = null;
+  if (dlgResolve) { const resolve = closeLangDialog(); resolve(null); }
+  player.reset();
+  player.live = false;
+  destroyHls();
+  hideLoading();
+  stallRetries = 0;
+  video.removeAttribute('src');
+  video.load();
   video.dataset.path = path;
-  let src = null;
-  if (remote) {
-    src = true; // 播放源在弹窗确认后由 attachRemoteSource 接入 (hls.js 或直连)
-  } else {
-    destroyHls(); // 切回本地文件时释放 hls.js
-    try {
-      src = await invoke('get_media_url', { path });
-    } catch (e) {
-      statusText.textContent = `⚠ ${e}`;
-      return;
-    }
-  }
-
-  // 先定语言, 后播放: 弹窗未关闭前视频不动 (选择=出字幕播放, 仅播放=不启动引擎)
-  // ask_language=false (记住选择) 时直接用顶栏默认语言, 顶栏启动时已从配置文件同步
-  const choice = settings.ask_language
-    ? await askLanguages(path)
-    : { src: $('langSelect').value || null, target: $('targetSelect').value };
-
-  if (remote) {
-    attachRemoteSource(path); // m3u8 → hls.js (MSE), 其他直链 → video.src
-  } else {
-    video.src = src;
-  }
-  video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
-  $('videoArea').classList.add('has-video');
-  $('btnPlay').textContent = '⏸';
-
-  if (!choice) {
-    statusText.textContent = '仅播放 (未启动字幕), 重新打开视频可再选语言';
-    try { addToPlaylist(path); } catch (e) { /* 记录失败不影响播放 */ }
-    return;
-  }
-
-  statusText.textContent = '引擎启动中...';
-  // 调用 Rust 后端启动字幕引擎 (已有 SRT 缓存则秒出) — 必须先于播放列表记录,
-  // 任何 UI 副作用都不能挡住引擎启动
+  lastSubKey = '';
+  subOrig.textContent = subZh.textContent = '';
+  subOrig.style.display = subZh.style.display = 'none';
+  $('btnPlay').textContent = '▶';
+  const remote = /^https?:\/\//i.test(path);
   try {
-    const result = await invoke('start_subtitle_engine', {
-      videoPath: path,
-      language: choice.src,
-      target: choice.target,
-    });
-    statusText.textContent = `✓ ${result}`;
+    // 后端也检查会话编号，过期启动/暂停/查询不能影响新视频。
+    await playerInvoke('stop_subtitle_engine');
+    if (session !== mediaSession) return;
+    const src = remote ? path : await invoke('get_media_url', { path });
+    if (session !== mediaSession) return;
+    const choice = settings.ask_language
+      ? await askLanguages(path)
+      : { src: $('langSelect').value || null, target: $('targetSelect').value };
+    if (session !== mediaSession) return;
+    if (remote) attachRemoteSource(path);
+    else video.src = src;
+    $('videoArea').classList.add('has-video');
+    player.play();
+    if (!choice) {
+      statusText.textContent = '仅播放 (未启动字幕), 重新打开视频可再选语言';
+    } else {
+      statusText.textContent = '引擎启动中...';
+      const result = await playerInvoke('start_subtitle_engine', {
+        videoPath: path, language: choice.src, target: choice.target,
+      });
+      if (session !== mediaSession) return;
+      subtitleActive = true;
+      await playerInvoke('set_playhead', { t: video.currentTime });
+      if (session !== mediaSession) return;
+      if (streamInfo) await playerInvoke('set_stream_info', streamInfo);
+      if (session !== mediaSession) return;
+      statusText.textContent = `✓ ${result}`;
+    }
+    addToPlaylist(path).catch(() => {});
   } catch (e) {
+    if (session !== mediaSession) return;
     statusText.textContent = `⚠ ${e}`;
-    // 引擎报找不到模型 → 弹下载面板
     if (String(e).includes('找不到')) {
-      modelChecked = false;
-      modelsReady = false;
-      checkModels();
+      modelChecked = false; modelsReady = false; checkModels();
     }
   }
-  try { addToPlaylist(path); } catch (e) { /* 记录失败不影响播放 */ }
 }
+// 普通直链由有限时长确认可回拉；HLS以选定媒体清单的live标记为准。
+video.addEventListener('loadedmetadata', () => {
+  const path = video.dataset.path || '';
+  if (/^https?:/i.test(path) && !hlsPlayer) {
+    if (/\.m3u8(?:[?#]|$)|format=m3u8/i.test(path)) return;
+    reportStreamInfo({ seekable: Number.isFinite(video.duration) && video.duration > 0, duration: Number.isFinite(video.duration) ? video.duration : 0 });
+  }
+});
 
 // 视频加载失败提示 (缺解码器/文件不存在)
 video.addEventListener('error', () => {
+  if (hlsPlayer) return; // 交给HLS有限次恢复，不能提前丢掉播放意图。
+  player.reset();
+  subtitleActive = false;
+  playerInvoke('stop_subtitle_engine').catch(() => {});
   const c = video.error ? video.error.code : '?';
   statusText.textContent = `⚠ 视频加载失败(code ${c}): 可能缺少解码器或文件不可访问`;
 });
 
 // ===== 播放控制 =====
-$('btnPlay').addEventListener('click', () => {
-  if (video.paused) { video.play(); $('btnPlay').textContent = '⏸'; }
-  else { video.pause(); $('btnPlay').textContent = '▶'; }
-});
-
-$('btnBack').addEventListener('click', () => { video.currentTime -= 10; });
-$('btnFwd').addEventListener('click', () => { video.currentTime += 10; });
-
-// 进度条 (拖动中只预览时间标签, 松手才真正 seek — 拖动中反复 seek 会叠加
-// 解码管线冲洗+识别重启成 CPU 风暴, 整个界面卡死)
-let wasPlayingBeforeDrag = false;
-seekBar.addEventListener('pointerdown', () => {
-  seeking = true;
-  wasPlayingBeforeDrag = !video.paused;
-  video.pause();  // 拖动期间暂停解码 (WSL 软解下持续解码+重绘会拖死界面)
-  // 同时暂停识别/翻译, 整机让给界面
-  invoke('set_processing_paused', { p: true }).catch(() => {});
+$('btnPlay').addEventListener('click', () => player.toggle());
+video.addEventListener('play', () => { $('btnPlay').textContent = '⏸'; });
+video.addEventListener('pause', () => { $('btnPlay').textContent = '▶'; });
+video.addEventListener('ended', () => player.pause());
+$('btnBack').addEventListener('click', () => player.seek(video.currentTime - 10));
+$('btnFwd').addEventListener('click', () => player.seek(video.currentTime + 10));
+const sliderTarget = () => {
+  const range = player.range();
+  return range ? range[0] + (seekBar.value / 1000) * (range[1] - range[0]) : null;
+};
+seekBar.addEventListener('pointerdown', e => {
+  player.beginDrag();
+  seekBar.setPointerCapture?.(e.pointerId);
 });
 seekBar.addEventListener('input', () => {
-  const pct = seekBar.value / 1000;
-  if (video.duration) {
-    timeLabel.textContent = fmtTime(pct * video.duration) + ' / ' + fmtTime(video.duration);
-  }
+  const target = sliderTarget();
+  if (target !== null) timeLabel.textContent = fmtTime(target) + ' / ' + fmtTime(video.duration);
 });
 seekBar.addEventListener('change', () => {
-  invoke('set_processing_paused', { p: false }).catch(() => {});
-  const pct = seekBar.value / 1000;
-  if (video.duration) video.currentTime = pct * video.duration;
-  seeking = false;
-  if (wasPlayingBeforeDrag) video.play().catch(() => {});
-  // 拖动结束: 通知引擎目标区域没识别就优先补那里
-  invoke('seek_notify', { t: video.currentTime }).catch(() => {});
+  const target = sliderTarget();
+  if (player.dragging) player.endDrag(target);
+  else if (target !== null) player.seek(target);
 });
-
+seekBar.addEventListener('pointerup', () => player.endDrag(sliderTarget()));
+seekBar.addEventListener('pointercancel', () => player.endDrag());
+seekBar.addEventListener('lostpointercapture', () => player.endDrag());
+window.addEventListener('blur', () => player.endDrag());
 video.addEventListener('timeupdate', () => {
-  if (!video.duration) return;
-  if (!seeking) seekBar.value = (video.currentTime / video.duration) * 1000;
-  timeLabel.textContent = fmtTime(video.currentTime) + ' / ' + fmtTime(video.duration);
-
-  // 上报播放位置 (翻译优先级参考), 节流 500ms
+  const range = player.range();
+  seekBar.disabled = !range;
+  if (range && !player.dragging) seekBar.value = ((video.currentTime - range[0]) / (range[1] - range[0])) * 1000;
+  if (!player.dragging) timeLabel.textContent = fmtTime(video.currentTime) + ' / ' + fmtTime(video.duration);
   const now = performance.now();
   if (now - lastPlayheadReport > 500) {
     lastPlayheadReport = now;
-    invoke('set_playhead', { t: video.currentTime }).catch(() => {});
+    playerInvoke('set_playhead', { t: video.currentTime }).catch(() => {});
   }
-
-  // 获取当前字幕
   updateSubtitle();
 });
 
@@ -379,7 +608,7 @@ function adjustDelay(d) {
 // ===== 导出 SRT / 批量 =====
 $('btnExport').addEventListener('click', async () => {
   try {
-    const content = await invoke('get_srt_content');
+    const content = await playerInvoke('get_srt_content');
     // 默认文件名取自当前视频 (在线视频取 URL 末段)
     const raw = (video.dataset.path || '字幕').split(/[\\/?#]/).pop() || '字幕';
     const stem = raw.replace(/\.[^.]+$/, '') || '字幕';
@@ -522,11 +751,13 @@ function refreshBatchButtons() {
 let subBusy = false;
 let lastSubKey = '';
 async function updateSubtitle() {
-  if (!video.src || subBusy) return;
+  if (!video.src || subBusy || !subtitleActive) return;
+  const session = mediaSession;
   subBusy = true;
   const t = video.currentTime - subDelay;
   try {
-    const sub = await invoke('get_subtitle_at', { timeSec: t });
+    const sub = await playerInvoke('get_subtitle_at', { timeSec: t });
+    if (session !== mediaSession || !subtitleActive) return;
     const key = sub ? `${sub.start}|${sub.orig}|${sub.zh}` : '';
     if (key === lastSubKey) return;
     lastSubKey = key;
@@ -548,16 +779,25 @@ async function updateSubtitle() {
   }
 }
 
-// ===== 状态栏轮询 (进度/消息; 批量任务优先显示并驱动面板) =====
+// ===== 状态栏轮询：模型初始化优先；就绪后交还字幕/批量任务 =====
 let batchFinishedAt = 0;
-setInterval(async () => {
+let statusPollBusy = false;
+async function pollStatusBar() {
+  if (statusPollBusy) return;
+  statusPollBusy = true;
   try {
-    const b = await invoke('get_batch_status');
+    const [b, inference] = await Promise.all([
+      invoke('get_batch_status').catch(() => ({ running: false, total: 0, done: 0, failed: 0, files: [] })),
+      invoke('get_inference_status').catch(() => null),
+    ]);
+    const modelsOwnBar = modelLoadingIndicator.render(inference, subtitleActive || b.running || b.total > 0);
     if (b.running) {
       batchFinishedAt = 0;
-      statusText.textContent = b.message;
       const pct = b.total > 0 ? ((b.done + b.failed) / b.total) * 100 : 0;
-      statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+      if (!modelsOwnBar) {
+        statusText.textContent = b.message;
+        setTaskProgress(pct);
+      }
       // 面板同步: 按文件名匹配更新行状态
       if (batchOverlay.style.display !== 'none') {
         for (const bf of b.files) {
@@ -581,25 +821,42 @@ setInterval(async () => {
         refreshBatchButtons();
       }
     }
+    if (modelsOwnBar) return;
     if (batchFinishedAt > 0 && performance.now() - batchFinishedAt < 10000) return;
     if (b.done + b.failed > 0 && batchFinishedAt === 0 && b.total > 0) {
       batchFinishedAt = performance.now();
       statusText.textContent = b.message;
+      setTaskProgress((b.done + b.failed) / b.total * 100);
       return;
     }
     batchFinishedAt = 0;
-    const st = await invoke('get_engine_status');
+    if (!subtitleActive) return;
+    const session = mediaSession;
+    const st = await playerInvoke('get_engine_status');
+    if (session !== mediaSession || !subtitleActive) return;
     if (st.current_message) statusText.textContent = st.current_message;
     const pct = st.total_entries > 0 ? (st.translated / st.total_entries) * 100 : 0;
-    statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+    setTaskProgress(pct);
   } catch (e) { /* 忽略 */ }
-}, 800);
+  finally { statusPollBusy = false; }
+}
+function setTaskProgress(pct) {
+  statusBar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+  $('statusProgress').setAttribute('aria-label', '处理进度');
+  $('statusProgress').setAttribute('aria-valuemax', '100');
+  $('statusProgress').setAttribute('aria-valuenow', pct.toFixed(1));
+  $('statusProgress').setAttribute('aria-busy', 'false');
+  $('statusProgress').removeAttribute('aria-valuetext');
+}
+pollStatusBar();
+setInterval(pollStatusBar, 800);
 
 // ===== 快捷键 =====
 document.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, select, textarea, button, [contenteditable]')) return;
   if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
-  else if (e.code === 'ArrowLeft') video.currentTime -= 5;
-  else if (e.code === 'ArrowRight') video.currentTime += 5;
+  else if (e.code === 'ArrowLeft') player.seek(video.currentTime - 5);
+  else if (e.code === 'ArrowRight') player.seek(video.currentTime + 5);
   else if (e.code === 'ArrowUp') { video.volume = Math.min(1, video.volume + 0.1); $('volBar').value = video.volume * 100; }
   else if (e.code === 'ArrowDown') { video.volume = Math.max(0, video.volume - 0.1); $('volBar').value = video.volume * 100; }
 });
@@ -648,7 +905,8 @@ function esc(s) {
 }
 
 function fmtTime(sec) {
-  sec = Math.floor(sec);
+  if (!Number.isFinite(sec)) return '直播';
+  sec = Math.max(0, Math.floor(sec));
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 }
 

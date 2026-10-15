@@ -54,6 +54,9 @@ body {
 .chk { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-dim); cursor: pointer; }
 .chk input { accent-color: var(--accent); }
 
+.inference-panel { width: min(480px, 92vw); height: auto; }
+.inference-status { font-size: 13px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+
 .spacer { flex: 1; }
 
 button {
@@ -210,12 +213,15 @@ button:active { background: var(--accent-hover); }
 }
 
 .status-progress {
+  position: relative;
+  min-width: 80px;
   flex: 1;
   height: 3px;
   background: var(--bg-hover);
   border-radius: 1px;
   overflow: hidden;
 }
+#statusText { min-width: 0; max-width: 80%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .status-progress::after {
   content: '';
   display: block;
@@ -223,6 +229,25 @@ button:active { background: var(--accent-hover); }
   width: var(--progress, 0%);
   background: var(--accent);
   transition: width 0.3s;
+}
+
+/* 原生加载只提供阶段；移动光带表示仍在工作，底色只反映已完成模型数。 */
+.model-loading .status-progress::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 25%;
+  background: #6ab8ff;
+  z-index: 1;
+  animation: model-loading-pulse 1.3s linear infinite;
+}
+@keyframes model-loading-pulse {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+.model-load-error .status-progress::after { background: #d99045; }
+@media (prefers-reduced-motion: reduce) {
+  .model-loading .status-progress::before { animation: none; opacity: .65; }
 }
 
 /* ===== 批量导出面板 ===== */
@@ -431,3 +456,41 @@ select option, select optgroup {
   width: 340px;
   border-color: var(--accent);
 }
+
+/* 缓冲只显示角落提示，不覆盖整幅视频；seek/waiting交替时不会反复压暗画面。 */
+.video-loading {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  display: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  z-index: 8;
+  pointer-events: none;
+}
+.video-loading.show { display: flex; }
+.video-loading .spinner {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.video-loading span {
+  font-size: 13px;
+  color: #c8ccd4;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* seek时保留上一帧，目标帧提交后撤下；不切换video的可见性。 */
+.seek-frame { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; display:none; pointer-events:none; z-index:1; }
+.seek-frame.show { display:block; }
