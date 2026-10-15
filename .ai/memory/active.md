@@ -1,20 +1,27 @@
 # Active Context（当前工作焦点）
 
-- last-updated: 2026-10-14（Asia/Shanghai）
-- current: seek 抢占调度(A+B+C)完成并无界面验证; 发现并修复 whisper-rs 上游 abort 回调装箱 bug(vendored third_party/whisper-rs)。应用二进制已构建, **未自动启动**(用户要求别弹窗), 用 run-subpilot-main-gpu.sh 自行启动。
-- status: engine 级验证 done；应用级拖拽体验待用户实测。
+- last-updated: 2026-10-15（Asia/Shanghai）
+- browser-current: 用户授权打开网页真实播放/拖拽；已新增浏览器复现页复用实际main.js/Hls/控制器/CSS，Edge原始流三次拖拽和旧遮罩同帧对照完成。
+- browser-status: browser-tested-in-Edge；原始流各一次seek/seeked，采样帧递增；慢速对照直接确认旧遮罩整幅压暗。未完整复现原始流“两次闪”，未验收WSLWebKit。
+- browser-repro: http://127.0.0.1:5173/player-repro；测试服务由node tests/browser/repro-server.mjs运行（本次exec会话29673），保留页面且视频已暂停；Tauri/AI为空后端，不占17430。
+- current: 复用底部处理进度显示启动模型加载：真实检查/识别/翻译阶段、完成数与错误，全部初始化完毕才显示就绪并交还字幕/批量进度。
+- status: complete；Node30/Rust12通过（另2网络ignore），Vite/CPU/CUDA构建与真实后台加载阶段观测通过，独立审查无P0/P1；本轮不启动UI。
+- startup: 2026-10-15已将Vite/Tauri开发端口1430改为17430；1430落在Windows保留范围1349..1448，WSL镜像网络bind失败。后台Vite HTTP200并关闭，无窗口/无残留。
 - context: 修复均在 main 工作区**未提交**；基线 fd81bdc。
-- seek-preempt: 拖到未识别处 → 世代号+1 → whisper abort 回调(实测 0.49s 中止, 整块需 1.1s)/llama 逐 token 检查立即弃批; 块动态 12/30/60s; 线性到头回填空洞, 全无缝才 asr_done; 字幕按时间 BTreeMap 存储顺序天然不乱; 线上分段模式不回填。dev 残留 vite 占 1430 已清理。
-- no-gui-rule: 用户明确要求不要反复自动启动应用窗口; 引擎验证一律走 examples(无界面), 应用启动交给用户。
-- online-video: 顶栏 URL 输入框; **直链与 m3u8(含直播)均支持**: ffmpeg 分段抽取(30s/块, SegmentedExtractor)+run_asr_segmented 逐块识别(边收边译, 直播延迟≈30s+识别耗时); 播放端 m3u8=hls.js(MSE, 原生canPlayType优先, 3个测试流CORS已验证放行); GStreamer原生HLS在本机失败(libgsthls.so在但播不出); 导出=get_srt_content+save 对话框+write_text_file。识别与翻译两线程并行(不等识别完)。
+- seek-preempt: 拖动暂停/stop/seek均递增epoch中止当前推理；本地和URL点播优先目标，URL点播按未覆盖窗口回填，后一次已覆盖seek也取消旧待处理目标。
+- no-gui-rule: 不自动启动Tauri桌面窗口；2026-10-15用户明确授权打开网页做真实播放/拖拽，浏览器操作可以进行。AI引擎仍无界面验证。
+- online-video: HLS优先hls.js/MSE，原生fallback解析主清单和ENDLIST；点播最多180秒窗口/30秒WAV，按实际采样累积时间；直播顺序识别且有积压上限，精确浏览器/ffmpeg时间零点尚未统一。
+- player-validation: 现Node30/Rust12项通过；此前显式本地HLS2项通过；Vite、CPU/CUDA构建通过。当前任务无UI测试，真实画面零闪仍未验收。
 - fix-summary: ①符号隔离=fork whisper-rs-sys(源码改名+objcopy 按 DWARF 定义位置分类); 严格链接。②字幕提前=DTW token 时间戳聚合段边界(注意: whisper.cpp DTW 只写 t_dtw 不改段 t0/t1); ③黏连=split_parts joiner 成对; ④wav 缓存键加路径/大小/mtime; ⑤语言偏好落 `~/.local/share/subpilot/settings.json`(get/set_settings 命令), 播放列表同目录 playlist.json。
 - validation: joint_gpu_smoke 同进程 whisper CUDA(sintel 台词识别) + llama CUDA("The End"→"结局", 42 tok/s)；nm 抽查 ggml_flash_attn_ext 与 wsp_ggml_flash_attn_ext 并存；CPU 构建回归通过。
 - known-issue(fixed): 打开视频触发 GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT) 卡死 — 已修复，详见 `2026-10-14-ggml-isolation-cuda-fix.md`（三次迭代教训：未定义引用要一并改名；std/CUB 弱实例不可改名；按定义位置分类是终案）。
 - known-issue(open): main 下载弹窗关闭后约 1.2 秒重弹、下载错误未反馈、模型存在性校验不足；均未修复。
-- gpu-policy: translate.rs 卸载门槛= 剩余显存 ≥ 模型文件+1.5GB（8GB 卡实测 4.8GB 剩余→GPU 卸载）；GPU 加载失败自动回退 CPU 重载。
+- gpu-policy: 默认auto整体估算Whisper×1.5+1GiB、翻译+1.5GiB及播放2GiB，受限优先ASR；CPU两者CPU，GPU尝试两者，查运行时设备/预检state与context，初始化失败CPU回退。应用由设置选择，旧环境变量仅诊断例。
+- gpu-validation: 当前机器auto=GPU/CPU，cpu=CPU/CPU，gpu=GPU/GPU；CUDA_VISIBLE_DEVICES=-1下GPU模式CPU/CPU且有注记，真实30秒ASR/翻译成功。强卡30GiB仅策略测试，未5090实测。
 - ui-behavior: 打开视频必弹语言选择弹窗（源/目标），选择同步顶栏; 偏好落 settings.json; "仅播放"可跳过引擎; 空状态欢迎语=「闻弦歌 · 知雅意」(衬线+宽字距) + 副行"把世界读给你听 · 本地 AI 双语字幕"。
 - verification-limit: 手机轻量实时档未验证；Windows MSVC+CUDA 未实测（objcopy 需换 llvm 工具链）；release 全量 -g 体积增大需发版 strip。
 - pending: 提交本次修复；android 分支可回合并 objcopy 增强（其构建无 objcopy 兜底）。
+- release-v0.2.0: 评估+修复完成。已改: tauri.conf.json resources 含 "cuda/*"、Cargo.toml [profile.release] strip=true、src-tauri/cuda/.gitkeep(untracked 需显式 add)；pub build.yml 重复文案已删(pub main 33b36d3)。下一步: 提交 → v0.2.0-rc1 演练（fork 的 MSVC 路径首次编译）→ v0.2.0。
 - preserved-work: Android 改动位于分支 android / 7cc05b7 及 stash `3409b7b4e590055205499059045a214264fb7d2f`，名称 `android-mobile-realtime-wip-before-main-review-2026-10-14`；未合入 main。
 - branch-caution: 不要自动 apply/pop 该 stash；切回 android 并核对工作区后，按用户当前任务恢复。
 - local-runtime: WSL GPU 环境 `/tmp/gpu-env.sh`（本次会话生成, CUDA 12.4 local toolkit + pkg-config 前缀）；原脚本 `/home/ceoifung/localdev/run-subpilot-main-gpu.sh`；最新日志 `/home/ceoifung/ai-work/logs/main-cuda-dev-fix.log`。

@@ -17,3 +17,13 @@
 - upstream-bug 细节(重要, 换版本要复验): whisper-rs `set_abort_callback_safe` 把闭包 `Box::new(closure) as Box<dyn>` 再 `Box::new` 双重装箱, 却用 `trampoline::<F>` 按原闭包类型解引用 — 非零捕获闭包读 Box<dyn> 的 (data,vtable) 头部当数据用; ZST 闭包(如 `|| false`)碰巧无害, 这就是上游没炸出来的原因。修复=单层 `Box::into_raw(Box::new(closure))`。
 - app-verification-limit: 应用级拖拽体验未实测(用户要求不要自动弹窗); 引擎级已验证。dev 启动遗留 vite 占用 1430 端口问题已清理(pkill vite)。
 - design-notes: 字幕顺序=按时间 BTreeMap 存储, 与识别/翻译完成顺序无关(结构性保证); 直播/在线分段模式不参与回填(无法回头拉流), 世代号仅用于本地文件模式。
+
+## 追记: 拖拽卡死根因修复 (对比 Python 仓库 ceoifung/subpilot)
+- 现象: m3u8 拖拽整个界面卡死; 本地拖拽 seek 后画面不恢复。
+- Python 端对比结论(engine.py): ①翻译默认 CPU("8GB 显存留给识别和视频解码"), GPU 需 XIANSHENG_LLAMA_GPU=1; ②seek 不打断推理 — faster-whisper 段生成器天然按段中断, 无 abort 回调。
+- Rust 修复: translate.rs 默认 CPU(SUBPILOT_LLAMA_GPU=1 强制, CPU 线程=cpu-2 clamp[4,32], GPU 时 8); 用户验证不再卡死。
+- whisper abort→context 复用无头回归: 中止后两次完整识别 1.1s/0.8s 正常(排除 abort 中毒)。
+- seek_notify 对 URL 模式跳过(无法回拉, 不做无谓抢占)。
+- m3u8 seek 后画面停滞: hls.js 加固 — fatal 错误分级自愈(NETWORK→startLoad, MEDIA→recoverMediaError), waiting/stalled 4s 看门狗: 当前点无缓冲数据→startLoad(currentTime)。点播 m3u8 本身支持 seek, 只有直播不能回跳。
+
+distilled: 2026-10-15

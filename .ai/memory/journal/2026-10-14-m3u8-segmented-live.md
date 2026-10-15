@@ -19,3 +19,5 @@
 - 前端接 hls.js (MSE): loadVideo 对 .m3u8 优先 canPlayType 原生→回退 Hls.isSupported(); attachRemoteSource/destroyHls; 三个测试流 CORS 已验证放行(* 或回显)。
 - 用户反馈"识别翻译阻塞播放体感差": 根因=持续满载 CUDA 挤占 WSLg 视频合成(视频软解但合成走 GPU)。
 - 节流巡航(run_asr + run_asr_segmented): 领先 playhead >180s 停车待命(2s 轮询), 60-180s 每块歇 800ms, ≤60s 全速(仅 120ms 间隔); 回填模式(补已看过区域, since_restart>0)固定 3s/块慢速; 刚 seek 豁免慢速。
+
+distilled: 2026-10-15

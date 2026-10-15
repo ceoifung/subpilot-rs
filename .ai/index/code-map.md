@@ -4,39 +4,46 @@
 > 索引只覆盖当前分支；不要将残留构建目录或 Android 分支文件误认成 main 的实现。
 
 ## module: 播放器界面与前端控制
-- entry: `index.html`、`src/main.js`、`src/style.css`
+- entry: `index.html`、`src/main.js`、`src/player-controller.mjs`、`src/model-loading.mjs`、`src/style.css`
 - responsibility: 文件打开/拖放、播放控制、双语字幕、同步偏移和各面板交互。
 - data: HTML video、播放时间、字幕条目、Tauri invoke 参数和状态轮询。
 - depends: 后端命令、媒体服务器、字幕引擎。
-- notes: `loadVideo` 获取 HTTP 播放 URL；模型弹窗逻辑是 `checkModels` / `renderModels`。
+- notes: PlayerController管seek/媒体帧；main.js管会话/HLS/IPC；ModelLoadingIndicator复用底栏优先显示加载阶段，ready后交还处理进度；缓冲为角落提示。
 
 ## module: 应用入口与命令层
 - entry: `src-tauri/src/main.rs`（`main`、`invoke_handler`、`AppState`）
 - responsibility: 注册 Tauri 命令、组织共享状态、连接播放器与后台模块。
 - data: 播放器请求、EngineStatus、模型/下载状态、批量任务、播放列表。
 - depends: subtitle、models、media_server、paths；Tauri v2 与 dialog 插件。
-- notes: main 当前是 Rust 二进制入口，没有 `src-tauri/src/lib.rs`。
+- notes: main 是Rust入口；player_session隔离播放IPC；settings新增inference_mode（旧配置默认auto），启动先读设置再建模型缓存，get_inference_status返回本次配置。
 
 ## module: 字幕调度、缓存与共享模型
 - entry: `src-tauri/src/subtitle.rs`（`SubtitleEngine`、`SubtitleStore`、`ModelCache`）
 - responsibility: 分块识别、位置优先翻译、seek 重启、清洗、重试和模型复用。
 - data: BTreeMap 字幕池、uid、识别水位、线程/Arc/Mutex、双语 SRT。
 - depends: audio、whisper_engine、translate、paths。
-- notes: `run_asr` 与 `run_translation` 并行；`ModelCache` 的锁不等于两套 ggml 的符号隔离。
+- notes: ModelCache统一锁串行加载、ASR优先与一次预算；独立status短锁发布加载阶段，不阻塞状态查询；URL点播seek回填，直播精确媒体时间映射待做。
 
 ## module: 语音识别
 - entry: `src-tauri/src/whisper_engine.rs`（`WhisperEngine::new`、`transcribe_clip`）
 - responsibility: 定位/加载 Whisper 模型，调用 whisper-rs，输出带时间戳的原文。
 - data: 16kHz mono f32、语言参数、WhisperSegment；GGML 模型文件。
 - depends: paths；whisper-rs 0.16 / whisper-rs-sys 0.15。
-- notes: main 每个片段新建 WhisperState；GPU 构建入口是 Cargo 的 `cuda` feature。
+- notes: with_device显式use_gpu；GPU试建state，失败CPU重试；raw-api查询隔离fork的wsp_设备注册表，避免无GPU静默CPU却误报GPU；每片段新建State。
 
 ## module: 字幕翻译与 GPU 策略
 - entry: `src-tauri/src/translate.rs`（`TranslateEngine::new`、`translate_batch`、`generate`）
 - responsibility: 加载 GGUF、组装 ChatML、推理并解析带 id 的 JSON 译文。
 - data: 原文批次、前文译文、目标语言、token、LLM context 和 TranslationResult。
 - depends: paths；llama-cpp-2 / llama-cpp-sys-2 0.1.159。
-- notes: GPU 卸载门槛=剩余显存 ≥ 模型文件+1.5GB(2026-10-14 起), 加载失败回退 CPU; 8GB 卡实测可 GPU。
+- notes: 应用由设备计划调用with_device；CPU为0层+空设备+关闭KQV/算子卸载；GPU全层单卡并试建context，初始化失败CPU重试。旧环境变量仅供独立诊断例。
+
+## module: 推理设备策略与状态
+- entry: `src-tauri/src/inference.rs`；`index.html`的inferenceOverlay、`src/main.js`设置段。
+- responsibility: 自动/CPU/GPU模式，整体显存预算、限时探测、设备配置与回退状态。
+- data: inference_mode、DevicePlan、InferenceStatus.loading（阶段/完成模型数/错误）、nvidia-smi可用显存。
+- depends: ModelCache、Whisper/翻译构造、settings.json；CUDA/单侧feature能力。
+- notes: 默认auto；优先识别并预留2GiB播放；设置重启生效，避免新旧Arc模型重叠；显存预算是估算，不保证后续外部负载不变化。
 
 ## module: third_party ggml 符号隔离层
 - entry: `third_party/whisper-rs-sys/build.rs`（SubPilot 补丁两段）、`third_party/whisper-rs/src/whisper_params.rs`、`src-tauri/Cargo.toml` 的 `[patch.crates-io]`。
@@ -51,7 +58,7 @@
 - responsibility: ffmpeg 抽取 WAV、读取 PCM16 为 f32；查找模型/ffmpeg/数据与 SRT 路径。
 - data: 视频路径、临时 `.16k.wav`、`<stem>.xs.srt`、`SUBPILOT_MODELS_DIR`。
 - depends: 本地文件系统、ffmpeg 子进程。
-- notes: main 抽取完整音轨后识别；Android 的分段读取尚未合入 main。
+- notes: 本地整轨抽取；URL点播最多180秒未覆盖窗口，按30秒WAV消费；独立抽取目录+Drop回收进程/文件，直播积压有128MB上限。
 
 ## module: 本地媒体 HTTP 服务
 - entry: `src-tauri/src/media_server.rs`（`MediaServer`、`handle_conn`）
@@ -77,10 +84,17 @@
 - responsibility: Vite/Tauri 构建、CUDA feature、桌面权限/资源/打包与发布触发。
 - data: `vite.config.js`、`src-tauri/build.rs`、`src-tauri/capabilities/default.json`、`run-dev.sh`、`build-wsl.sh`。
 - depends: Rust/CMake/native ML、Node、平台工具链；`.github/workflows/build-trigger.yml` 触发公开仓库构建。
-- notes: 2026-10-14 起严格链接(无 --allow-multiple-definition); CUDA 构建命令同前, 诊断 feature cuda-whisper/cuda-llama 可单侧 GPU 二分。
+- notes: Vite/Tauri dev端口统一17430（避开WSL镜像网络的Windows保留范围）；严格链接无 --allow-multiple-definition，cuda-whisper/cuda-llama供二分诊断。
 
 ## module: 历史资料与分支边界
 - entry: `README.md`、`CONTEXT.md`、`src-tauri/src/ml_bridge.rs`、`.ai/memory/active.md`。
 - responsibility: README 提供项目说明；旧 CONTEXT 和 Python stdio 桥仅作历史参考。
 - data: 历史设计、旧任务列表、android 分支及 stash 的位置。
 - notes: main 未声明 `mod ml_bridge`；CONTEXT 中“界面未编译/批量未实现”等结论已过时；Android 工程不在 main 跟踪清单中。
+
+## module: 播放器无界面回归
+- entry: `tests/*.test.mjs`、`src-tauri/tests/media_pipeline.rs`、subtitle.rs/inference.rs/main.rs单元、`tests/browser/`、`src-tauri/examples/inference_device_check.rs`。
+- responsibility: seek/帧事件、换源IPC乱序、HLS分类、引擎覆盖窗口/进程；browser复现页复用真实前端作人工浏览器验证。
+- data: Node媒体/DOM/IPC桩；127.0.0.1:8765/sintel/index.m3u8；临时WAV和独立目录。
+- depends: Node内置test、Rust单元测试、ffmpeg；不启动Tauri窗口。
+- notes: Node `node --test tests/*.test.mjs`；双模型后台 `cargo run --features cuda --example inference_device_check -- auto|cpu|gpu --infer`（每次一个模式）；browser复现页仅测试路由空桩，网络音轨单独显式运行。
