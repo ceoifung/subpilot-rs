@@ -1,0 +1,21 @@
+# Active Context（当前工作焦点）
+
+- last-updated: 2026-10-14（Asia/Shanghai）
+- current: seek 抢占调度(A+B+C)完成并无界面验证; 发现并修复 whisper-rs 上游 abort 回调装箱 bug(vendored third_party/whisper-rs)。应用二进制已构建, **未自动启动**(用户要求别弹窗), 用 run-subpilot-main-gpu.sh 自行启动。
+- status: engine 级验证 done；应用级拖拽体验待用户实测。
+- context: 修复均在 main 工作区**未提交**；基线 fd81bdc。
+- seek-preempt: 拖到未识别处 → 世代号+1 → whisper abort 回调(实测 0.49s 中止, 整块需 1.1s)/llama 逐 token 检查立即弃批; 块动态 12/30/60s; 线性到头回填空洞, 全无缝才 asr_done; 字幕按时间 BTreeMap 存储顺序天然不乱; 线上分段模式不回填。dev 残留 vite 占 1430 已清理。
+- no-gui-rule: 用户明确要求不要反复自动启动应用窗口; 引擎验证一律走 examples(无界面), 应用启动交给用户。
+- online-video: 顶栏 URL 输入框; **直链与 m3u8(含直播)均支持**: ffmpeg 分段抽取(30s/块, SegmentedExtractor)+run_asr_segmented 逐块识别(边收边译, 直播延迟≈30s+识别耗时); 播放端 m3u8=hls.js(MSE, 原生canPlayType优先, 3个测试流CORS已验证放行); GStreamer原生HLS在本机失败(libgsthls.so在但播不出); 导出=get_srt_content+save 对话框+write_text_file。识别与翻译两线程并行(不等识别完)。
+- fix-summary: ①符号隔离=fork whisper-rs-sys(源码改名+objcopy 按 DWARF 定义位置分类); 严格链接。②字幕提前=DTW token 时间戳聚合段边界(注意: whisper.cpp DTW 只写 t_dtw 不改段 t0/t1); ③黏连=split_parts joiner 成对; ④wav 缓存键加路径/大小/mtime; ⑤语言偏好落 `~/.local/share/subpilot/settings.json`(get/set_settings 命令), 播放列表同目录 playlist.json。
+- validation: joint_gpu_smoke 同进程 whisper CUDA(sintel 台词识别) + llama CUDA("The End"→"结局", 42 tok/s)；nm 抽查 ggml_flash_attn_ext 与 wsp_ggml_flash_attn_ext 并存；CPU 构建回归通过。
+- known-issue(fixed): 打开视频触发 GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT) 卡死 — 已修复，详见 `2026-10-14-ggml-isolation-cuda-fix.md`（三次迭代教训：未定义引用要一并改名；std/CUB 弱实例不可改名；按定义位置分类是终案）。
+- known-issue(open): main 下载弹窗关闭后约 1.2 秒重弹、下载错误未反馈、模型存在性校验不足；均未修复。
+- gpu-policy: translate.rs 卸载门槛= 剩余显存 ≥ 模型文件+1.5GB（8GB 卡实测 4.8GB 剩余→GPU 卸载）；GPU 加载失败自动回退 CPU 重载。
+- ui-behavior: 打开视频必弹语言选择弹窗（源/目标），选择同步顶栏; 偏好落 settings.json; "仅播放"可跳过引擎; 空状态欢迎语=「闻弦歌 · 知雅意」(衬线+宽字距) + 副行"把世界读给你听 · 本地 AI 双语字幕"。
+- verification-limit: 手机轻量实时档未验证；Windows MSVC+CUDA 未实测（objcopy 需换 llvm 工具链）；release 全量 -g 体积增大需发版 strip。
+- pending: 提交本次修复；android 分支可回合并 objcopy 增强（其构建无 objcopy 兜底）。
+- preserved-work: Android 改动位于分支 android / 7cc05b7 及 stash `3409b7b4e590055205499059045a214264fb7d2f`，名称 `android-mobile-realtime-wip-before-main-review-2026-10-14`；未合入 main。
+- branch-caution: 不要自动 apply/pop 该 stash；切回 android 并核对工作区后，按用户当前任务恢复。
+- local-runtime: WSL GPU 环境 `/tmp/gpu-env.sh`（本次会话生成, CUDA 12.4 local toolkit + pkg-config 前缀）；原脚本 `/home/ceoifung/localdev/run-subpilot-main-gpu.sh`；最新日志 `/home/ceoifung/ai-work/logs/main-cuda-dev-fix.log`。
+- smoke-cmd: `source /tmp/gpu-env.sh && cd src-tauri && cargo run --features cuda --example joint_gpu_smoke -- /tmp/smoke.16k.wav`（wav 由 ffmpeg 从测试视频抽取, 已在 /tmp）。

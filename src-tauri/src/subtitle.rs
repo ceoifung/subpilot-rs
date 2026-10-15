@@ -55,6 +55,9 @@ struct SubtitleStore {
     tries: HashMap<u64, u32>,
     asr_done: bool,
     asr_watermark: f64,
+    /// 已识别覆盖区间 (合并有序): 有字幕≠已识别(静音段无字幕但已覆盖),
+    /// 空洞 = 被 seek 抢占/跳过、待后台回填的区段
+    covered: Vec<(f64, f64)>,
 }
 
 fn to_us(sec: f64) -> u64 {
@@ -163,11 +166,63 @@ impl SubtitleStore {
         self.tries.clear();
         self.asr_done = false;
         self.asr_watermark = 0.0;
+        self.covered.clear();
+    }
+
+    // ---------- 识别覆盖账本 ----------
+
+    /// 登记一段已识别区间并保持合并有序
+    fn add_covered(&mut self, a: f64, b: f64) {
+        if b <= a {
+            return;
+        }
+        self.covered.push((a, b));
+        self.covered
+            .sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut merged: Vec<(f64, f64)> = Vec::with_capacity(self.covered.len());
+        for (a, b) in self.covered.drain(..) {
+            match merged.last_mut() {
+                Some(last) if a <= last.1 + 0.5 => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        self.covered = merged;
+    }
+
+    /// 时间点是否已被识别覆盖 (静音区无字幕但已覆盖, seek 到此不应重启识别)
+    fn covers(&self, t: f64) -> bool {
+        self.covered.iter().any(|(a, b)| t >= *a && t < *b)
+    }
+
+    /// [0, total] 内最早的识别空洞 (全片无缝则 None)
+    fn first_gap(&self, total: f64) -> Option<(f64, f64)> {
+        let mut cursor = 0.0f64;
+        for (a, b) in &self.covered {
+            if *a > cursor + 0.5 {
+                return Some((cursor, a.min(total)));
+            }
+            cursor = cursor.max(*b);
+            if cursor >= total {
+                return None;
+            }
+        }
+        if cursor + 0.5 < total {
+            Some((cursor, total))
+        } else {
+            None
+        }
     }
 
     // ---------- SRT 缓存 ----------
 
     fn save_srt(&self, path: &PathBuf) -> Result<(), String> {
+        // utf-8-sig BOM: 兼容 Windows 播放器
+        std::fs::write(path, self.srt_text())
+            .map_err(|e| format!("写入 SRT 失败: {}", e))
+    }
+
+    /// 完整 SRT 文本 (含 BOM, 供前端"另存为"对话框使用)
+    fn srt_text(&self) -> String {
         fn ts(sec: f64) -> String {
             let h = (sec / 3600.0) as u64;
             let m = ((sec % 3600.0) / 60.0) as u64;
@@ -186,9 +241,7 @@ impl SubtitleStore {
                 e.zh
             ));
         }
-        // utf-8-sig BOM: 兼容 Windows 播放器
-        std::fs::write(path, format!("\u{feff}{}", out))
-            .map_err(|e| format!("写入 SRT 失败: {}", e))
+        format!("\u{feff}{}", out)
     }
 
     /// 载入已有缓存; 成功返回条数
@@ -228,6 +281,8 @@ impl SubtitleStore {
         if n > 0 {
             self.asr_done = true;
             self.asr_watermark = f64::MAX / 2.0;
+            // SRT 缓存视为全片已覆盖
+            self.add_covered(0.0, f64::MAX / 4.0);
         }
         n
     }
@@ -268,6 +323,10 @@ fn hallucination_re() -> &'static Regex {
 fn split_parts(text: &str, n: usize) -> Vec<String> {
     const PUNCTS: [char; 11] = ['。', '．', '！', '？', '!', '?', '.', '、', '，', ',', ';'];
 
+    // joiner 由切分方式决定: 标点切不丢字符(空串拼接还原原文);
+    // 空格切必须用空格拼回, 否则拉丁文单词会黏连成一块
+    let mut joiner = "";
+
     // 1. 按标点切
     let mut parts: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -283,8 +342,10 @@ fn split_parts(text: &str, n: usize) -> Vec<String> {
     }
     parts.retain(|p| !p.trim().is_empty());
 
-    // 2. 按空格切
-    if parts.len() < n {
+    let has_space = text.contains(' ');
+
+    // 2. 按空格切 (拉丁文无标点时的主路径)
+    if parts.len() < n && has_space {
         let ws: Vec<String> = text
             .split_whitespace()
             .map(|s| s.to_string())
@@ -292,17 +353,19 @@ fn split_parts(text: &str, n: usize) -> Vec<String> {
             .collect();
         if ws.len() > parts.len() {
             parts = ws;
+            joiner = " ";
         }
     }
 
-    // 3. 按长度硬切
-    if parts.len() < n {
+    // 3. 按长度硬切: 只用于无空格文本 (CJK); 拉丁文硬切会把单词拦腰斩断,
+    // 宁可少返回几组 (调用方按 parts.len() 判断, 少于 2 组则不拆)
+    if parts.len() < n && !has_space {
         let chars: Vec<char> = text.chars().collect();
         let size = (chars.len() + n - 1) / n;
         parts = chars
             .chunks(size.max(1))
             .map(|c| c.iter().collect::<String>())
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.trim().is_empty())
             .collect();
     }
 
@@ -321,7 +384,7 @@ fn split_parts(text: &str, n: usize) -> Vec<String> {
     }
     buckets
         .into_iter()
-        .map(|b| b.join("").trim().to_string())
+        .map(|b| b.join(joiner).trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
 }
@@ -445,9 +508,11 @@ pub struct SubtitleEngine {
     uid_counter: Arc<AtomicU64>,
     /// seek 触发的识别重启点
     restart_from: Arc<Mutex<Option<f64>>>,
+    /// seek 世代号: 每次 seek 重启 +1, 识别/翻译线程据此抢占中止手头的块/批次
+    seek_epoch: Arc<AtomicU64>,
     /// 拖动进度条期间暂停识别/翻译, 让核给视频解码 (松手恢复)
     paused: Arc<AtomicBool>,
-    /// 播放器上报的当前位置 (翻译优先级参考)
+    /// 播放器上报的当前位置 (翻译优先级/识别块大小参考)
     playhead: Arc<Mutex<f64>>,
     /// 当前视频 (导出 SRT 用)
     current_video: Mutex<Option<String>>,
@@ -464,6 +529,7 @@ impl SubtitleEngine {
             tr_thread: None,
             uid_counter: Arc::new(AtomicU64::new(1)),
             restart_from: Arc::new(Mutex::new(None)),
+            seek_epoch: Arc::new(AtomicU64::new(0)),
             paused: Arc::new(AtomicBool::new(false)),
             playhead: Arc::new(Mutex::new(0.0)),
             current_video: Mutex::new(None),
@@ -492,6 +558,7 @@ impl SubtitleEngine {
         self.status = Arc::new(Mutex::new(EngineStatus::default()));
         self.running = Arc::new(AtomicBool::new(true));
         self.restart_from = Arc::new(Mutex::new(None));
+        self.seek_epoch = Arc::new(AtomicU64::new(0));
         self.uid_counter = Arc::new(AtomicU64::new(1));
 
         if let Ok(mut v) = self.current_video.lock() {
@@ -518,6 +585,7 @@ impl SubtitleEngine {
         let status = Arc::clone(&self.status);
         let running = Arc::clone(&self.running);
         let restart = Arc::clone(&self.restart_from);
+        let seek_epoch = Arc::clone(&self.seek_epoch);
         let paused = Arc::clone(&self.paused);
         let playhead = Arc::clone(&self.playhead);
         let uid_counter = Arc::clone(&self.uid_counter);
@@ -528,13 +596,15 @@ impl SubtitleEngine {
         let lang = language.map(|s| s.to_string());
         let tgt = target.to_string();
 
-        // ========== 线程 1: Whisper 分块识别 (追赶式) ==========
+        // ========== 线程 1: Whisper 分块识别 (追赶式, 可被 seek 抢占) ==========
         let store_asr = Arc::clone(&store);
         let status_asr = Arc::clone(&status);
         let running_asr = Arc::clone(&running);
         let restart_asr = Arc::clone(&restart);
+        let epoch_asr = Arc::clone(&seek_epoch);
         let models_asr = Arc::clone(&models);
         let paused_asr = Arc::clone(&paused);
+        let playhead_asr = Arc::clone(&playhead);
         self.asr_thread = Some(std::thread::spawn(move || {
             if let Err(e) = run_asr(
                 &video,
@@ -542,6 +612,8 @@ impl SubtitleEngine {
                 &store_asr,
                 &status_asr,
                 &restart_asr,
+                &epoch_asr,
+                &playhead_asr,
                 &paused_asr,
                 &running_asr,
                 &models_asr,
@@ -553,14 +625,15 @@ impl SubtitleEngine {
             }
         }));
 
-        // ========== 线程 2: LLM 翻译 ==========
+        // ========== 线程 2: LLM 翻译 (播放位置优先, 可被 seek 抢占) ==========
         let store_tr = Arc::clone(&store);
         let status_tr = Arc::clone(&status);
         let running_tr = Arc::clone(&running);
+        let epoch_tr = Arc::clone(&seek_epoch);
         let models_tr = Arc::clone(&models);
         let paused_tr = Arc::clone(&paused);
         self.tr_thread = Some(std::thread::spawn(move || {
-            if let Err(e) = run_translation(&store_tr, &status_tr, &playhead, &paused_tr, &running_tr, &models_tr, &tgt) {
+            if let Err(e) = run_translation(&store_tr, &status_tr, &playhead, &paused_tr, &running_tr, &epoch_tr, &models_tr, &tgt) {
                 if let Ok(mut st) = status_tr.lock() {
                     st.current_message = format!("翻译错误: {}", e);
                 }
@@ -622,19 +695,27 @@ impl SubtitleEngine {
         }
     }
 
-    /// 播放器拖动后调用: 目标区域没识别就从目标点前 3s 优先补识别
+    /// 播放器拖动后调用: 目标区域没识别过就从目标点前 3s 优先补识别;
+    /// 世代号 +1 让正在跑的识别块/翻译批次立即中止切换过来。
+    /// 在线流(直播/分段)无法回头拉流, 识别按线性推进, 不做重启(仍会挤掉无关的翻译批次)
     pub fn seek_notify(&self, t: f64) {
-        let covered = self
-            .store
+        let is_url = self
+            .current_video
             .lock()
-            .map(|s| s.get_at(t).is_some())
-            .unwrap_or(true);
-        if covered {
+            .ok()
+            .and_then(|v| {
+                v.as_ref()
+                    .map(|v| v.starts_with("http://") || v.starts_with("https://"))
+            })
+            .unwrap_or(false);
+        let covered = self.store.lock().map(|s| s.covers(t)).unwrap_or(true);
+        if covered || is_url {
             return;
         }
         if let Ok(mut r) = self.restart_from.lock() {
             *r = Some((t - 3.0).max(0.0));
         }
+        self.seek_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     /// 导出 SRT 到视频旁 (同时充当缓存)
@@ -651,6 +732,15 @@ impl SubtitleEngine {
             .map_err(|e| e.to_string())?
             .save_srt(&path)?;
         Ok(path.to_string_lossy().to_string())
+    }
+
+    /// 当前字幕的完整 SRT 文本 (含 BOM; 供前端另存为对话框)
+    pub fn srt_text(&self) -> Result<String, String> {
+        Ok(self
+            .store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .srt_text())
     }
 
     /// 导出 SRT 到指定路径 (批量导出用: <视频名>.srt)
@@ -673,11 +763,21 @@ fn run_asr(
     store: &Arc<Mutex<SubtitleStore>>,
     status: &Arc<Mutex<EngineStatus>>,
     restart: &Arc<Mutex<Option<f64>>>,
+    seek_epoch: &Arc<AtomicU64>,
+    playhead: &Arc<Mutex<f64>>,
     paused: &AtomicBool,
     running: &AtomicBool,
     models: &Arc<ModelCache>,
     uid_counter: &Arc<AtomicU64>,
 ) -> Result<(), String> {
+    // 在线视频 (直链/m3u8, 含直播): 整轨抽取要等全部下载完才出第一句字幕,
+    // 直播流更是永远抽不完; 走分段抽取, 识别线程吃完成的小块, 边收边译
+    if video.starts_with("http://") || video.starts_with("https://") {
+        // 分段模式下 seek 回跳无意义 (无法回头重新拉流), 先丢弃积压的重启请求
+        let _ = restart.lock().map(|mut r| r.take());
+        return run_asr_segmented(video, lang, store, status, playhead, paused, running, models, uid_counter);
+    }
+
     fn set_msg(status: &Arc<Mutex<EngineStatus>>, msg: &str) {
         if let Ok(mut st) = status.lock() {
             st.current_message = msg.to_string();
@@ -697,9 +797,8 @@ fn run_asr(
 
     set_msg(status, "开始识别(追赶播放进度)...");
     let mut start_from = 0.0f64;
-    // seek/启动后的第一块用小块: 新位置字幕几秒内可出 (对齐 Python 版流式响应性),
-    // 之后恢复大块保证识别质量
-    let mut first_chunk = true;
+    // seek 后先小块快点出字幕, 稳定后恢复大块保吞吐 (0=刚重启, 1=第二块)
+    let mut since_restart: u32 = 0;
     loop {
         if !running.load(Ordering::SeqCst) {
             return Ok(());
@@ -709,11 +808,12 @@ fn run_asr(
             std::thread::sleep(Duration::from_millis(100));
         }
 
-        // seek 请求: 优先识别跳转目标处
+        // seek 请求: 优先识别跳转目标处 (世代号已由 seek_notify 递增,
+        // 正在跑的块会经 abort 回调自行中止)
         let req = restart.lock().ok().and_then(|mut r| r.take());
         if let Some(r) = req {
             start_from = r;
-            first_chunk = true;
+            since_restart = 0;
             if let Ok(mut s) = store.lock() {
                 s.asr_done = false;
             }
@@ -724,38 +824,200 @@ fn run_asr(
         }
 
         if start_from >= total_sec - 0.5 {
-            // 本轮跑完: 常驻待命, 随时响应新的跳转请求
-            if let Ok(mut s) = store.lock() {
-                s.asr_done = true;
+            // 线性推进到头: 回填最早的识别空洞 (被抢占/跳过的区段), 全无缝才算完成
+            let gap = store.lock().ok().and_then(|s| s.first_gap(total_sec));
+            match gap {
+                Some((a, _)) => {
+                    set_msg(
+                        status,
+                        &format!("补齐识别 {:02}:{:02} 处...", (a / 60.0) as u64, (a % 60.0) as u64),
+                    );
+                    start_from = a;
+                }
+                None => {
+                    if let Ok(mut s) = store.lock() {
+                        s.asr_done = true;
+                    }
+                    set_msg(status, "识别完成, 等翻译收尾...");
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
             }
-            set_msg(status, "识别完成, 等翻译收尾...");
-            std::thread::sleep(Duration::from_secs(2));
-            continue;
         }
 
-        let chunk_len = if first_chunk { 20.0 } else { ASR_CHUNK_SEC };
+        // 节流巡航: 满速 CUDA 会挤占 WSLg 视频合成导致播放卡顿。
+        // 领先播放位置越多歇越久; 超过 3 分钟直接停车, 播放推进后自动恢复。
+        // 回填模式(补看过的空洞)不急, 固定慢速走。
+        let ph = playhead.lock().map(|p| *p).unwrap_or(0.0);
+        // 刚 seek 重启不算回填 (seek 响应优先); 只有补"已看过区域"的空洞才走慢速
+        let is_backfill = since_restart > 0 && start_from < ph - 5.0;
+        let ahead = store.lock().map(|s| s.asr_watermark).unwrap_or(0.0) - ph;
+        if is_backfill {
+            std::thread::sleep(Duration::from_millis(3000));
+        } else if ahead > 180.0 {
+            set_msg(status, &format!("识别已领先 {:.0} 分钟, 待命...", ahead / 60.0));
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        } else if ahead > 60.0 {
+            std::thread::sleep(Duration::from_millis(800));
+        } else {
+            std::thread::sleep(Duration::from_millis(120));
+        }
+
+        // 动态块大小: 刚 seek 用小块(快出字幕) → 领先不足2分钟用中块(跟得上播放)
+        // → 领先充裕用大块(识别质量/吞吐优先)
+        let chunk_len = match since_restart {
+            0 => 12.0,
+            1 => 30.0,
+            _ if ahead < 120.0 => 30.0,
+            _ => ASR_CHUNK_SEC,
+        };
         let chunk_end = (start_from + chunk_len).min(total_sec);
-        first_chunk = false;
+        let snap = seek_epoch.load(Ordering::SeqCst);
         let segs = whisper.transcribe_clip(
             &samples,
             start_from,
             chunk_end,
             &params,
-        )?;
+            Some((Arc::clone(seek_epoch), snap)),
+        );
 
-        {
-            let mut s = store.lock().map_err(|e| e.to_string())?;
-            let mut uid = uid_counter.load(Ordering::SeqCst);
-            for seg in segs {
-                if !running.load(Ordering::SeqCst) {
-                    return Ok(());
-                }
-                add_cleaned_segment(&mut s, &mut uid, seg.start, seg.end, &seg.text);
+        match segs {
+            Err(crate::whisper_engine::TranscribeError::Aborted) => {
+                // 用户拖动了: 半成品块丢弃(不登记覆盖), 下一轮循环取新重启点
+                set_msg(status, "↻ 已切换识别位置...");
+                continue;
             }
-            uid_counter.store(uid, Ordering::SeqCst);
+            Err(e) => return Err(e.to_string()),
+            Ok(segs) => {
+                {
+                    let mut s = store.lock().map_err(|e| e.to_string())?;
+                    let mut uid = uid_counter.load(Ordering::SeqCst);
+                    for seg in segs {
+                        if !running.load(Ordering::SeqCst) {
+                            return Ok(());
+                        }
+                        add_cleaned_segment(&mut s, &mut uid, seg.start, seg.end, &seg.text);
+                    }
+                    s.add_covered(start_from, chunk_end);
+                    uid_counter.store(uid, Ordering::SeqCst);
+                }
+            }
         }
 
+        since_restart = since_restart.saturating_add(1);
         start_from = chunk_end;
+    }
+}
+
+// ============================================================
+// 在线流识别线程: ffmpeg 分段抽取 → 逐块 whisper → 清洗入库
+// ============================================================
+
+#[allow(clippy::too_many_arguments)]
+fn run_asr_segmented(
+    video: &str,
+    lang: &Option<String>,
+    store: &Arc<Mutex<SubtitleStore>>,
+    status: &Arc<Mutex<EngineStatus>>,
+    playhead: &Arc<Mutex<f64>>,
+    paused: &AtomicBool,
+    running: &AtomicBool,
+    models: &Arc<ModelCache>,
+    uid_counter: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    fn set_msg(status: &Arc<Mutex<EngineStatus>>, msg: &str) {
+        if let Ok(mut st) = status.lock() {
+            st.current_message = msg.to_string();
+        }
+    }
+
+    set_msg(status, "连接在线流并分段抽取音轨...");
+    let cache_dir = std::env::temp_dir();
+    let mut extractor = crate::audio::spawn_segmented_extraction(video, &cache_dir)?;
+
+    set_msg(status, "识别引擎加载中...");
+    let whisper = models.get_whisper()?;
+    let params = WhisperParams {
+        language: lang.clone(),
+    };
+
+    let seg_len = crate::audio::SEGMENT_SEC;
+    let mut k = 0usize;
+    let mut waiting = false;
+
+    loop {
+        if !running.load(Ordering::SeqCst) {
+            extractor.kill();
+            return Ok(());
+        }
+        // 拖动进度条期间暂停识别, 让核给视频解码
+        while paused.load(Ordering::SeqCst) && running.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        let cur = extractor.chunk_path(k);
+        let sealed = extractor.chunk_path(k + 1).is_file() || extractor.has_ended();
+        if cur.is_file() && sealed {
+            // 节流: 点播流下载快于实时, 块会堆积; 领先播放过多就歇一会儿,
+            // 避免持续满载 CUDA 挤占视频合成 (直播天然按实时节奏, 很少触发)
+            let base = k as f64 * seg_len;
+            let ph = playhead.lock().map(|p| *p).unwrap_or(0.0);
+            let ahead = base - ph;
+            if !extractor.has_ended() && ahead > 180.0 {
+                set_msg(status, &format!("识别已领先 {:.0} 分钟, 待命...", ahead / 60.0));
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            } else if ahead > 60.0 {
+                std::thread::sleep(Duration::from_millis(800));
+            }
+            // 下一块已出现 = 当前块已写完 (ffmpeg 切块时才关闭上一块)
+            waiting = false;
+            let samples = crate::audio::read_wav_16k(&cur);
+            match samples {
+                Ok(s) if !s.is_empty() => {
+                    let dur = s.len() as f64 / 16000.0;
+                    let base = k as f64 * seg_len;
+                    set_msg(status, &format!("识别在线流 {}:{:02} 处...", (base / 60.0) as u64, (base % 60.0) as u64));
+                    let segs = whisper
+                        .transcribe_clip(&s, 0.0, dur, &params, None)
+                        .map_err(|e| e.to_string())?;
+                    let mut guard = store.lock().map_err(|e| e.to_string())?;
+                    let mut uid = uid_counter.load(Ordering::SeqCst);
+                    for seg in segs {
+                        if !running.load(Ordering::SeqCst) {
+                            extractor.kill();
+                            return Ok(());
+                        }
+                        add_cleaned_segment(&mut guard, &mut uid, base + seg.start, base + seg.end, &seg.text);
+                    }
+                    uid_counter.store(uid, Ordering::SeqCst);
+                }
+                Ok(_) => {} // 空块 (纯静音)
+                Err(e) => {
+                    extractor.kill();
+                    return Err(format!("读取分段失败: {}", e));
+                }
+            }
+            k += 1;
+        } else if extractor.has_ended() {
+            // 流结束且无更多块
+            extractor.kill();
+            if k == 0 {
+                return Err("在线流抽取失败: 地址无法访问或不含音轨".into());
+            }
+            if let Ok(mut s) = store.lock() {
+                s.asr_done = true;
+            }
+            set_msg(status, "在线流识别完成, 等翻译收尾...");
+            return Ok(());
+        } else {
+            if !waiting {
+                waiting = true;
+                set_msg(status, &format!("在线流识别中 (已完成 {} 段)...", k));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 }
 
@@ -763,12 +1025,14 @@ fn run_asr(
 // 翻译线程: 按播放位置优先 → 批量带上下文翻译 → 失败重试兜底
 // ============================================================
 
+#[allow(clippy::too_many_arguments)]
 fn run_translation(
     store: &Arc<Mutex<SubtitleStore>>,
     status: &Arc<Mutex<EngineStatus>>,
     playhead: &Arc<Mutex<f64>>,
     paused: &AtomicBool,
     running: &AtomicBool,
+    seek_epoch: &Arc<AtomicU64>,
     models: &Arc<ModelCache>,
     target: &str,
 ) -> Result<(), String> {
@@ -780,6 +1044,9 @@ fn run_translation(
 
     let mut llm = None;
     let mut announced_done = false;
+    // seek 抢占: 世代号变化 → 当前批中止, 新位置首批减量(2条)快点出首译文
+    let mut snap = seek_epoch.load(Ordering::SeqCst);
+    let mut hot = false;
 
     loop {
         if !running.load(Ordering::SeqCst) {
@@ -790,11 +1057,18 @@ fn run_translation(
             std::thread::sleep(Duration::from_millis(100));
         }
 
-        // 固定小批次: 跳转后最多等一批就能轮到新位置
+        let cur_epoch = seek_epoch.load(Ordering::SeqCst);
+        if cur_epoch != snap {
+            snap = cur_epoch;
+            hot = true;
+        }
+
+        // 固定小批次: 跳转后最多等一批就能轮到新位置 (刚跳转首批更小)
+        let batch_n = if hot { 2 } else { 4 };
         let near_t = playhead.lock().ok().map(|p| *p);
         let batch = store
             .lock()
-            .map(|mut s| s.pending(4, near_t))
+            .map(|mut s| s.pending(batch_n, near_t))
             .unwrap_or_default();
 
         if batch.is_empty() {
@@ -823,10 +1097,14 @@ fn run_translation(
             .unwrap_or_default();
 
         set_msg(status, &format!("翻译 {} 条...", batch.len()));
-        let result = llm.lock().map_err(|e| e.to_string())?.translate_batch(&batch, &ctx, target);
+        let result = llm
+            .lock()
+            .map_err(|e| e.to_string())?
+            .translate_batch(&batch, &ctx, target, Some((seek_epoch, snap)));
 
         match result {
             Ok(translations) => {
+                hot = false; // 首批(减量)完成, 恢复正常批量
                 let mut s = store.lock().map_err(|e| e.to_string())?;
                 let got: HashSet<u64> = translations
                     .iter()
@@ -846,6 +1124,14 @@ fn run_translation(
                         }
                     }
                 }
+            }
+            Err(e) if e == crate::translate::ABORTED => {
+                // seek 抢占: 条目放回字幕池, 立即为新位置起批 (不算失败, 不睡)
+                let uids: Vec<u64> = batch.iter().map(|(uid, _)| *uid).collect();
+                if let Ok(mut s) = store.lock() {
+                    s.reset_translating(&uids);
+                }
+                set_msg(status, "↻ 已切换翻译位置...");
             }
             Err(e) => {
                 let uids: Vec<u64> = batch.iter().map(|(uid, _)| *uid).collect();

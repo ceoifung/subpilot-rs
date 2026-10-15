@@ -14,13 +14,85 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::State;
 
-/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器 + 模型下载
+/// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器 + 模型下载 + 应用配置
 pub struct AppState {
     pub engine: Mutex<subtitle::SubtitleEngine>,
     pub models: Arc<subtitle::ModelCache>,
     pub batch: Arc<BatchState>,
     pub media: media_server::MediaServer,
     pub download: Arc<models::DownloadState>,
+    pub settings: Mutex<AppSettings>,
+}
+
+/// 应用配置 (data_dir/settings.json, 前端语言偏好等落这里而不是 localStorage:
+/// WebView 的 localStorage 在 WSL/打包环境可能不可用, 且换设备无法带走)
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AppSettings {
+    /// 打开视频时是否弹窗询问语言 (false=直接用下面两个默认值)
+    pub ask_language: bool,
+    /// 默认源语言 (""=自动检测)
+    pub source_lang: String,
+    /// 默认目标语言
+    pub target_lang: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            ask_language: true,
+            source_lang: String::new(),
+            target_lang: "简体中文".to_string(),
+        }
+    }
+}
+
+fn settings_path() -> std::path::PathBuf {
+    paths::data_dir().join("settings.json")
+}
+
+fn load_settings() -> AppSettings {
+    std::fs::read_to_string(settings_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_settings(s: &AppSettings) -> Result<(), String> {
+    let p = settings_path();
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败: {}", e))?;
+    }
+    std::fs::write(&p, serde_json::to_string_pretty(s).unwrap())
+        .map_err(|e| format!("写入配置失败: {}", e))
+}
+
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> AppSettings {
+    state.settings.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_settings(state: State<AppState>, settings: AppSettings) -> Result<(), String> {
+    let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
+    *guard = settings.clone();
+    save_settings(&settings)
+}
+
+/// 当前字幕完整 SRT 文本 (前端配合"另存为"对话框使用)
+#[tauri::command]
+fn get_srt_content(state: State<AppState>) -> Result<String, String> {
+    state.engine.lock().map_err(|e| e.to_string())?.srt_text()
+}
+
+/// 写文本文件 (另存为对话框选定的路径)
+#[tauri::command]
+fn write_text_file(path: String, content: String) -> Result<(), String> {
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
+        }
+    }
+    std::fs::write(&path, content).map_err(|e| format!("写入失败: {}", e))
 }
 
 /// 批量导出任务状态 (前端轮询)
@@ -71,6 +143,7 @@ fn main() {
             batch: Arc::new(BatchState::default()),
             media,
             download,
+            settings: Mutex::new(load_settings()),
         })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
@@ -78,6 +151,10 @@ fn main() {
             get_engine_status,
             set_playhead,
             seek_notify,
+            get_settings,
+            set_settings,
+            get_srt_content,
+            write_text_file,
             set_processing_paused,
             preload_models,
             export_srt,

@@ -1,0 +1,21 @@
+# main 模型弹窗审计与 CUDA 卡死复现（初始化时追记）
+
+- date: 2026-10-14
+- intent: 用户要求“切换回 main”，核查“弹窗安装模型”和“争抢 gllm”，随后要求本地 GPU 测试，打开视频后报告“卡死了”。
+- files:
+  - `src/main.js`: 审计模型引导和轮询，未修改。
+  - `src-tauri/src/models.rs`: 审计存在性检测、下载错误、并发启动，未修改。
+  - `src-tauri/src/translate.rs`: 核验 CUDA 模型卸载与翻译上下文调用栈，未修改。
+  - `src-tauri/Cargo.toml`, `src-tauri/.cargo/config.toml`: 核验双 native ggml 依赖和允许重复定义的链接选项，未修改。
+- data: main fd81bdc；Whisper large-v3-turbo + Qwen3 4B；WSL / RTX 4060 Laptop 8GB。
+- validation: 前端构建和 CUDA 编译通过；窗口启动、模型加载成功；用户打开视频后 GGML 断言导致应用卡死，进程已结束。
+- evidence: `GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT)`，调用链由 `TranslateEngine::generate` / LlamaModel::new_context 进入 llama.cpp 图构建。
+- symbol-proof: addr2line 显示 `ggml_flash_attn_ext`（0x1f5ecc20）来自 Whisper ggml.c:5256；`ggml_flash_attn_ext_set_n_kv_max`（0x231b7f30）来自 llama.cpp ggml.c:5563。地址/行号仅对应当时调试二进制。
+- cause: 两套不同版本 ggml 的同名符号在同一可执行文件中被串用；ModelCache 的模型互斥锁不能修复此 ABI/枚举不一致。
+- popup-proof: Edge/Playwright 对 main 前端模拟缺模型状态：弹窗 flex → 点击关闭后 none → 下一轮轮询后 flex（约 1.2 秒）。
+- download-findings: all_status 只检查最终文件存在；download_one 的错误写入局部 err 后未进入 ModelStatus；start_download 在工作线程内才设置 running，存在重复启动窗口。
+- pitfalls: 最初只按“10GB 显存门槛”推断翻译留 CPU，实测却是 37/37 层卸载 GPU；源码默认参数必须结合日志核验。旧 CONTEXT 和代码注释也不能替代运行证据。
+- local-setup: CUDA 12.4 组件从 NVIDIA redistrib 清单下载并校验 SHA-256，装在 `/home/ceoifung/localdev/cuda-12.4-test`；启动脚本和日志路径见 active。
+- build-pitfall: 最初并行度 4；按用户要求改为 nproc（当时 32）。链接阶段补 CUDA_LIBRARY_PATH 指向 toolkit 根目录，复用对象完成构建。
+- decision-links: D-001、D-003。
+- follow-ups: 符号隔离/兼容性修复后严格链接并重测识别+翻译；修复 GPU 回退；另行处理模型弹窗/下载。以上均尚未实施。

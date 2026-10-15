@@ -1,12 +1,15 @@
 [package]
 name = "subpilot"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 
 [features]
 # GPU 版构建: npx tauri build -- --features cuda
-# whisper 识别恒走 GPU; llama 翻译运行时自适应(剩余显存≥10GB才卸载, 否则留 CPU)
+# whisper 识别恒走 GPU; llama 翻译按剩余显存/模型体积自适应卸载, 装不下留 CPU
 cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
+# 二分诊断用: 单侧 GPU
+cuda-whisper = ["whisper-rs/cuda"]
+cuda-llama = ["llama-cpp-2/cuda"]
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
@@ -20,3 +23,12 @@ llama-cpp-2 = "0.1.159"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+# SubPilot 补丁: whisper-rs-sys 本地 fork — ggml 符号全量加 wsp_ 前缀, 与 llama-cpp-2
+# 内嵌的另一份 ggml 完全隔离 (同进程双 ggml 符号互串是 Android 崩溃/CUDA 版
+# flash-attn 断言卡死的共同根因, 见 third_party/whisper-rs-sys/build.rs 注释)
+# whisper-rs 本地 fork — 修复 set_abort_callback_safe 双重装箱导致回调读垃圾内存
+# 的上游 bug (seek 抢占依赖此回调)
+[patch.crates-io]
+whisper-rs-sys = { path = "../third_party/whisper-rs-sys" }
+whisper-rs = { path = "../third_party/whisper-rs" }

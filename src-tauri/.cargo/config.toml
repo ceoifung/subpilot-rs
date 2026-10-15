@@ -1,9 +1,7 @@
-[target.x86_64-unknown-linux-gnu]
-# whisper.cpp 和 llama.cpp 各自静态内嵌一份 ggml, 同一二进制内符号冲突;
-# 允许重复定义(先到先得)。两边 ggml 版本相近且冲突符号均为稳定 API,
-# 已在冒烟测试中验证两个引擎可在同一进程正确工作。
-rustflags = ["-C", "link-arg=-Wl,--allow-multiple-definition"]
-
+# ggml 符号隔离: Linux 用词法改名+objcopy 双层隔离, 保持严格链接 — 再出现重复
+# 符号应直接报错暴露, 严禁恢复 --allow-multiple-definition (静默串符号曾致
+# flash-attn 断言卡死, 见 .ai/memory/journal/2026-10-14-main-gpu-audit.md)。
+# Windows(MSVC) 无 objcopy 兜底层, 词法清单外仍可能有弱实例/漏网符号,
+# 维持 /FORCE:MULTIPLE 让链接通过 (词法清单已覆盖全部实测强冲突符号)。
 [target.x86_64-pc-windows-msvc]
-# MSVC link.exe 的等价参数: 允许重复符号 (LNK2005/LNK1169)
 rustflags = ["-C", "link-arg=/FORCE:MULTIPLE"]

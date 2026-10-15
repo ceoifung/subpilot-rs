@@ -1,7 +1,8 @@
 // SubPilot — Tauri 前端控制器 (Tauri v2 API)
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import Hls from 'hls.js';
 
 // ===== DOM =====
 const $ = id => document.getElementById(id);
@@ -112,6 +113,48 @@ $('btnOpen').addEventListener('click', async () => {
   if (file) loadVideo(file);
 });
 
+// ===== 在线视频地址: 回车直接播放 (m3u8 用 hls.js 走 MSE, 不依赖 GStreamer HLS) =====
+let hlsPlayer = null;
+function destroyHls() {
+  if (hlsPlayer) { hlsPlayer.destroy(); hlsPlayer = null; }
+}
+function attachRemoteSource(url) {
+  destroyHls();
+  const isHls = /\.m3u8(\?|$)/i.test(url) || /format=m3u8/i.test(url);
+  if (!isHls) {
+    video.src = url; // 直链 (mp4/webm...) 交给原生播放
+    return;
+  }
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = url; // 原生支持 HLS 时优先原生 (可 seek 体验更好)
+    return;
+  }
+  if (!Hls.isSupported()) {
+    statusText.textContent = '⚠ 当前环境不支持 HLS 播放 (缺 MSE)';
+    return;
+  }
+  hlsPlayer = new Hls({ maxBufferLength: 30 });
+  hlsPlayer.on(Hls.Events.ERROR, (_e, data) => {
+    if (data.fatal) {
+      statusText.textContent = `⚠ HLS 播放错误: ${data.details}`;
+      destroyHls();
+    }
+  });
+  hlsPlayer.loadSource(url);
+  hlsPlayer.attachMedia(video);
+}
+
+$('urlInput').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const url = $('urlInput').value.trim();
+  if (!/^https?:\/\//i.test(url)) {
+    statusText.textContent = '⚠ 地址需要以 http:// 或 https:// 开头';
+    return;
+  }
+  $('urlInput').blur();
+  loadVideo(url);
+});
+
 // ===== 拖拽 (Tauri onDragDropEvent, 可拿到绝对路径) =====
 getCurrentWebview().onDragDropEvent(event => {
   if (event.payload.type === 'drop') {
@@ -120,41 +163,127 @@ getCurrentWebview().onDragDropEvent(event => {
   }
 });
 
-// ===== 安全存储: webkit 某些上下文 localStorage 访问会抛异常, 用内存兜底 =====
-const memStore = new Map();
-function storageGet(k) {
-  try { return localStorage.getItem(k); } catch { return memStore.has(k) ? memStore.get(k) : null; }
-}
-function storageSet(k, v) {
-  try { localStorage.setItem(k, v); } catch { memStore.set(k, v); }
-}
-void storageGet; void storageSet; // 预留: 其他偏好设置仍可用
-
-// ===== 加载视频 =====
-async function loadVideo(path) {
-  video.dataset.path = path;
-  let src;
+// ===== 应用配置: 后端 settings.json (与 playlist.json 同目录), 不依赖 localStorage =====
+let settings = { ask_language: true, source_lang: '', target_lang: '简体中文' };
+async function loadSettings() {
   try {
-    src = await invoke('get_media_url', { path });
-  } catch (e) {
-    statusText.textContent = `⚠ ${e}`;
-    return;
+    settings = await invoke('get_settings');
+    if (settings.source_lang !== null && [...$('langSelect').options].some(o => o.value === settings.source_lang)) {
+      $('langSelect').value = settings.source_lang;
+    }
+    if ([...$('targetSelect').options].some(o => o.value === settings.target_lang)) {
+      $('targetSelect').value = settings.target_lang;
+    }
+    $('askLangChk').checked = settings.ask_language;
+  } catch (e) { /* 后端未就绪时用默认值 */ }
+}
+function saveSettings() {
+  invoke('set_settings', { settings }).catch(e => console.warn('保存配置失败:', e));
+}
+loadSettings();
+// 顶栏直接改语言 = 修改默认值, 同步落盘 (弹窗确认路径在各自处理函数里保存)
+$('langSelect').addEventListener('change', () => {
+  settings.source_lang = $('langSelect').value;
+  saveSettings();
+});
+$('targetSelect').addEventListener('change', () => {
+  settings.target_lang = $('targetSelect').value;
+  saveSettings();
+});
+
+// ===== 语言选择弹窗: 每次打开视频询问源/目标语言, 不默认自动推断 =====
+let dlgResolve = null;
+function askLanguages(path) {
+  // 上一个弹窗未决时先按取消关闭, 避免叠窗
+  if (dlgResolve) { dlgResolve(null); dlgResolve = null; }
+  $('dlgFile').textContent = path.split(/[\\/]/).pop();
+  // 预选: 顶栏当前值 (顶栏在启动时已从配置文件同步)
+  $('dlgSrc').value = $('langSelect').value;
+  $('dlgTarget').value = $('targetSelect').value;
+  $('dlgRemember').checked = false;
+  $('langOverlay').style.display = 'flex';
+  $('dlgStart').focus();
+  return new Promise(resolve => { dlgResolve = resolve; });
+}
+function closeLangDialog() {
+  $('langOverlay').style.display = 'none';
+  const r = dlgResolve;
+  dlgResolve = null;
+  return r;
+}
+$('dlgStart').addEventListener('click', () => {
+  const remember = $('dlgRemember').checked;
+  const r = closeLangDialog();
+  if (!r) return;
+  const src = $('dlgSrc').value || null;
+  const target = $('dlgTarget').value;
+  // 同步顶栏 (批量导出等沿用) + 写入配置文件
+  $('langSelect').value = $('dlgSrc').value;
+  $('targetSelect').value = target;
+  settings.source_lang = $('dlgSrc').value;
+  settings.target_lang = target;
+  settings.ask_language = !remember;
+  $('askLangChk').checked = !remember;
+  saveSettings();
+  r({ src, target });
+});
+$('dlgCancel').addEventListener('click', () => { const r = closeLangDialog(); if (r) r(null); });
+$('langOverlay').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('dlgStart').click();
+  if (e.key === 'Escape') $('dlgCancel').click();
+});
+// 顶栏镜像开关: 勾选=每次询问, 取消=用默认不再弹
+$('askLangChk').addEventListener('change', () => {
+  settings.ask_language = $('askLangChk').checked;
+  saveSettings();
+});
+
+// ===== 加载视频 (本地路径或 http/https 直链) =====
+async function loadVideo(path) {
+  const remote = /^https?:\/\//i.test(path);
+  video.dataset.path = path;
+  let src = null;
+  if (remote) {
+    src = true; // 播放源在弹窗确认后由 attachRemoteSource 接入 (hls.js 或直连)
+  } else {
+    destroyHls(); // 切回本地文件时释放 hls.js
+    try {
+      src = await invoke('get_media_url', { path });
+    } catch (e) {
+      statusText.textContent = `⚠ ${e}`;
+      return;
+    }
   }
-  video.src = src;
+
+  // 先定语言, 后播放: 弹窗未关闭前视频不动 (选择=出字幕播放, 仅播放=不启动引擎)
+  // ask_language=false (记住选择) 时直接用顶栏默认语言, 顶栏启动时已从配置文件同步
+  const choice = settings.ask_language
+    ? await askLanguages(path)
+    : { src: $('langSelect').value || null, target: $('targetSelect').value };
+
+  if (remote) {
+    attachRemoteSource(path); // m3u8 → hls.js (MSE), 其他直链 → video.src
+  } else {
+    video.src = src;
+  }
   video.play().catch(() => { /* 自动播放可能被拦截, 用户手动点播放 */ });
   $('videoArea').classList.add('has-video');
   $('btnPlay').textContent = '⏸';
-  statusText.textContent = '引擎启动中...';
 
+  if (!choice) {
+    statusText.textContent = '仅播放 (未启动字幕), 重新打开视频可再选语言';
+    try { addToPlaylist(path); } catch (e) { /* 记录失败不影响播放 */ }
+    return;
+  }
+
+  statusText.textContent = '引擎启动中...';
   // 调用 Rust 后端启动字幕引擎 (已有 SRT 缓存则秒出) — 必须先于播放列表记录,
   // 任何 UI 副作用都不能挡住引擎启动
-  const lang = $('langSelect').value || null;
-  const target = $('targetSelect').value;
   try {
     const result = await invoke('start_subtitle_engine', {
       videoPath: path,
-      language: lang,
-      target: target,
+      language: choice.src,
+      target: choice.target,
     });
     statusText.textContent = `✓ ${result}`;
   } catch (e) {
@@ -250,8 +379,18 @@ function adjustDelay(d) {
 // ===== 导出 SRT / 批量 =====
 $('btnExport').addEventListener('click', async () => {
   try {
-    const p = await invoke('export_srt');
-    statusText.textContent = `✓ 已导出: ${p}`;
+    const content = await invoke('get_srt_content');
+    // 默认文件名取自当前视频 (在线视频取 URL 末段)
+    const raw = (video.dataset.path || '字幕').split(/[\\/?#]/).pop() || '字幕';
+    const stem = raw.replace(/\.[^.]+$/, '') || '字幕';
+    const p = await save({
+      title: '保存字幕文件',
+      defaultPath: `${stem}.srt`,
+      filters: [{ name: 'SRT 字幕', extensions: ['srt'] }],
+    });
+    if (!p) return; // 用户取消
+    await invoke('write_text_file', { path: p, content });
+    statusText.textContent = `✓ 字幕已保存: ${p}`;
   } catch (e) {
     statusText.textContent = `⚠ ${e}`;
   }

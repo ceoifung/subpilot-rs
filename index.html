@@ -27,7 +27,10 @@
         <option>English</option>
       </select>
       <label class="chk"><input type="checkbox" id="bilingual" checked /> 双语</label>
+      <label class="chk" title="取消后打开视频不再弹语言选择, 直接用顶栏默认语言"><input type="checkbox" id="askLangChk" checked /> 每次询问语言</label>
       <span class="spacer"></span>
+      <input id="urlInput" class="url-input" type="text"
+        placeholder="🌐 在线视频地址 (直链/m3u8, 支持直播), 回车播放" title="粘贴在线视频/音频地址; 后台分段抽取音轨, 边播边识别翻译" />
       <button id="btnOpen" title="打开视频 (Ctrl+O)">📂 打开</button>
       <button id="btnBatch" title="批量导出">📦 批量</button>
       <button id="btnExport" title="导出SRT">💾 导出</button>
@@ -42,7 +45,12 @@
         <div id="subZh" class="sub-zh"></div>
       </div>
       <div id="dropHint" class="drop-hint">
-        拖入视频文件<br/>或点击「打开」选择
+        <div class="splash">
+          <div class="splash-logo">🎬</div>
+          <strong class="splash-slogan">闻弦歌 · 知雅意</strong>
+          <span class="splash-sub">把世界读给你听 · 本地 AI 双语字幕</span>
+          <em class="splash-action">拖入视频文件、点击「打开」，或在顶栏粘贴在线地址</em>
+        </div>
       </div>
     </main>
 
@@ -78,6 +86,49 @@
         <div class="batch-actions">
           <button id="modelClose" class="batch-btn">稍后再说</button>
           <button id="modelDownload" class="batch-btn primary">⬇ 开始下载</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 语言选择弹窗: 每次打开视频询问源/目标语言, 不默认自动推断 -->
+    <div id="langOverlay" class="batch-overlay" style="display:none">
+      <div class="batch-panel" style="width:430px;height:auto">
+        <div class="batch-head">
+          <span>🌐 字幕语言</span>
+          <span id="dlgFile" class="batch-summary"></span>
+        </div>
+        <div class="lang-form">
+          <label class="lang-row">
+            <span>源语言 (识别)</span>
+            <select id="dlgSrc">
+              <option value="">自动检测</option>
+              <option value="zh">中文</option>
+              <option value="en">英语</option>
+              <option value="ja">日语</option>
+              <option value="ko">韩语</option>
+              <option value="fr">法语</option>
+              <option value="de">德语</option>
+              <option value="ru">俄语</option>
+            </select>
+          </label>
+          <label class="lang-row">
+            <span>目标语言 (翻译)</span>
+            <select id="dlgTarget">
+              <option>简体中文</option>
+              <option>繁體中文</option>
+              <option>English</option>
+            </select>
+          </label>
+          <label class="lang-remember">
+            <input type="checkbox" id="dlgRemember" />
+            <span>记住选择，以后不再询问</span>
+          </label>
+          <div class="lang-hint">确认后才开始播放并出字幕；勾选记住后可在顶栏「每次询问语言」重新开启</div>
+        </div>
+        <div class="batch-actions">
+          <span class="spacer"></span>
+          <button id="dlgCancel" class="batch-btn">仅播放</button>
+          <button id="dlgStart" class="batch-btn primary">▶ 开始出字幕</button>
         </div>
       </div>
     </div>

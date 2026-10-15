@@ -84,8 +84,29 @@ pub fn find_model(rels: &[&str]) -> Option<PathBuf> {
     None
 }
 
-/// 视频旁的字幕缓存路径 (与 Python 版一致: <video>.xs.srt)
+/// 视频旁的字幕缓存路径 (与 Python 版一致: <video>.xs.srt);
+/// 在线视频 (http/https) 无法写在"视频旁", 落数据目录 srt/ 下, 用 URL 哈希区分
 pub fn srt_cache_path(video: &str) -> PathBuf {
+    if video.starts_with("http://") || video.starts_with("https://") {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&video, &mut h);
+        let stem = video
+            .split(&['/', '?', '#'][..])
+            .filter(|s| !s.is_empty())
+            .next_back()
+            .unwrap_or("stream");
+        let stem: String = stem
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+            .collect();
+        let dir = data_dir().join("srt");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join(format!(
+            "{}.{:016x}.xs.srt",
+            stem,
+            std::hash::Hasher::finish(&h)
+        ));
+    }
     let p = Path::new(video);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
     p.with_file_name(format!("{}.xs.srt", stem))
