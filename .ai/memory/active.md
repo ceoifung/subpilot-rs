@@ -21,7 +21,8 @@
 - ui-behavior: 打开视频必弹语言选择弹窗（源/目标），选择同步顶栏; 偏好落 settings.json; "仅播放"可跳过引擎; 空状态欢迎语=「闻弦歌 · 知雅意」(衬线+宽字距) + 副行"把世界读给你听 · 本地 AI 双语字幕"。
 - verification-limit: 手机轻量实时档未验证；Windows MSVC+CUDA 未实测（objcopy 需换 llvm 工具链）；release 全量 -g 体积增大需发版 strip。
 - pending: 提交本次修复；android 分支可回合并 objcopy 增强（其构建无 objcopy 兜底）。
-- release-v0.2.0: 评估+修复完成。已改: tauri.conf.json resources 含 "cuda/*"、Cargo.toml [profile.release] strip=true、src-tauri/cuda/.gitkeep(untracked 需显式 add)；pub build.yml 重复文案已删(pub main 33b36d3)。下一步: 提交 → v0.2.0-rc1 演练（fork 的 MSVC 路径首次编译）→ v0.2.0。
+- release-v0.2.0: **已发布完成 (2026-10-16)**。四资产: CPU deb 6.6MB / CPU exe 50.8MB / GPU deb 627.9MB / GPU exe 407.6MB; Release 说明已写; rc1-rc3 Release 已清理。自检终值: PTX 阶梯 61/75/80×269+90×378 两侧齐全、89-SASS、fatbin 918M。GPU 628MB = 现代卡可用 CUDA 地板 (llama 新 ggml 单侧 617MB); v0.1.2 的 359MB 是 sm_52-only 意外、新卡不可用。再瘦身选项: cuda-whisper 单侧 GPU 变体 (v0.2.1)。发版全程见 journal/2026-10-15-gpu-fatbin-slim.md。
+- ci-release-lessons: CUDAARCHS 需 cmake≥3.28 且仅首次检测时读 (pub workflow 已装 PyPI cmake + 构建前清 sys 库 CMakeCache + fatbin 自检进日志); job 级取消无 API, workflow_dispatch 有 only=linux-gpu 单路开关; 本机 grep=ugrep 与 CI GNU grep 行为不同, 二进制取证用 python; rc1-rc3 三个 Release 发布后需清理。
 - preserved-work: Android 改动位于分支 android / 7cc05b7 及 stash `3409b7b4e590055205499059045a214264fb7d2f`，名称 `android-mobile-realtime-wip-before-main-review-2026-10-14`；未合入 main。
 - branch-caution: 不要自动 apply/pop 该 stash；切回 android 并核对工作区后，按用户当前任务恢复。
 - local-runtime: WSL GPU 环境 `/tmp/gpu-env.sh`（本次会话生成, CUDA 12.4 local toolkit + pkg-config 前缀）；原脚本 `/home/ceoifung/localdev/run-subpilot-main-gpu.sh`；最新日志 `/home/ceoifung/ai-work/logs/main-cuda-dev-fix.log`。
