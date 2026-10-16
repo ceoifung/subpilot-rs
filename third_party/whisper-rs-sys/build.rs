@@ -312,11 +312,13 @@ fn main() {
         // (最终产物由 [profile.release] strip 剥离, 不进包)。
         // 发版瘦身: -lineinfo 是设备端行号表 (rc1 .nv_fatbin 曾达 1GB 的元凶
         // 之一) 已去除; CMAKE_CUDA_ARCHITECTURES 显式钉死 — ggml 默认列表 +
-        // 无架构 nvcc 默认值 (sm_52) 混入曾致多套重复编译。SASS 只编主流
-        // (86/89 real), 61/75/80/90 出 PTX 供旧卡/新卡 JIT。
+        // 无架构 nvcc 默认值 (sm_52) 混入曾致多套重复编译。
+        // 体积实测随 SASS 架构数线性增长 (每架构 ~100-350MB): 只编 89-real
+        // 一个 SASS (RTX 40xx 原生), 61/75/80/90 出 PTX 供旧卡 (含 30xx 走
+        // 80v JIT, 一次性有缓存) 与新卡 JIT。
         config.define(
             "CMAKE_CUDA_ARCHITECTURES",
-            "61-virtual;75-virtual;80-virtual;86-real;89-real;90-virtual",
+            "61-virtual;75-virtual;80-virtual;89-real;90-virtual",
         );
         config.define(
             "CMAKE_CUDA_FLAGS",
