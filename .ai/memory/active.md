@@ -28,3 +28,4 @@
 - branch-caution: 不要自动 apply/pop 该 stash；切回 android 并核对工作区后，按用户当前任务恢复。
 - local-runtime: WSL GPU 环境 `/tmp/gpu-env.sh`（本次会话生成, CUDA 12.4 local toolkit + pkg-config 前缀）；原脚本 `/home/ceoifung/localdev/run-subpilot-main-gpu.sh`；最新日志 `/home/ceoifung/ai-work/logs/main-cuda-dev-fix.log`。
 - smoke-cmd: `source /tmp/gpu-env.sh && cd src-tauri && cargo run --features cuda --example joint_gpu_smoke -- /tmp/smoke.16k.wav`（wav 由 ffmpeg 从测试视频抽取, 已在 /tmp）。
+- android-kotlin: 新私有仓 ceoifung/subpilot-android (~/ai-work/subpilot-android) 2026-10-16 M0 脚手架已推送。栈: Compose+Media3 1.10.1(音频抽头旁路抽16k PCM)+sherpa-onnx 1.13.8(Whisper int8 CPU,AAR走GitHub Release不在Maven)。分工与桌面相反: 识别CPU/翻译GPU(MediaPipe LlmInference预留, GPU档位UI已留)。下一步: 真机跑通 M0.5, sherpa Kotlin API 签名按1.13.8对齐(只需改AsrEngine.kt); 模型=sherpa asr-models的whisper large-v3-turbo onnx包。旧 Tauri android 分支(7cc05b7)此路线不再需要。
