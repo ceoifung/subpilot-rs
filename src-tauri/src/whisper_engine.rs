@@ -4,7 +4,7 @@
 use crate::paths;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use whisper_rs::{
     DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
     WhisperContextParameters,
@@ -13,6 +13,7 @@ use whisper_rs::{
 pub struct WhisperEngine {
     context: WhisperContext,
     on_gpu: bool,
+    inference_lock: Mutex<()>,
 }
 
 /// 单条识别结果 (带时间轴)
@@ -111,7 +112,11 @@ impl WhisperEngine {
                 .create_state()
                 .map_err(|e| format!("Whisper GPU状态初始化失败: {:?}", e))?;
         }
-        Ok(Self { context, on_gpu })
+        Ok(Self {
+            context,
+            on_gpu,
+            inference_lock: Mutex::new(()),
+        })
     }
 
     /// 找模型文件
@@ -133,6 +138,17 @@ impl WhisperEngine {
         params: &WhisperParams,
         abort: AbortCheck,
     ) -> Result<Vec<WhisperSegment>, TranscribeError> {
+        // stop/start 不等待旧会话退出；共享 context 的 native 后端仍可能被旧块使用。
+        // 将 state 的创建、推理与销毁一起串行化，等待期间已取消的请求不再启动。
+        let _guard = self
+            .inference_lock
+            .lock()
+            .map_err(|e| TranscribeError::Fatal(format!("识别锁失败: {e}")))?;
+        if let Some((epoch, snap)) = &abort {
+            if epoch.load(Ordering::Relaxed) != *snap {
+                return Err(TranscribeError::Aborted);
+            }
+        }
         let total = samples.len();
         let from = ((start_sec * 16000.0) as usize).min(total);
         let to = ((end_sec * 16000.0) as usize).min(total).max(from);

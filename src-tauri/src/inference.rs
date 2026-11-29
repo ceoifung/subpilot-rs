@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum InferenceMode {
     #[default]
+    Hybrid,
     Auto,
     Cpu,
     Gpu,
@@ -55,6 +56,10 @@ pub fn choose_plan(
         reason: String::new(),
     };
     match mode {
+        InferenceMode::Hybrid => {
+            plan.whisper_gpu = caps.whisper;
+            plan.reason = "GPU识别 / CPU翻译：识别尝试GPU，无法使用时回退CPU；翻译固定CPU".into();
+        }
         InferenceMode::Cpu => plan.reason = "CPU模式：识别和翻译均使用CPU".into(),
         InferenceMode::Gpu => {
             plan.whisper_gpu = caps.whisper;
@@ -201,6 +206,18 @@ impl InferenceStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn default_hybrid_keeps_translation_on_cpu_and_falls_back_without_cuda() {
+        assert_eq!(InferenceMode::default(), InferenceMode::Hybrid);
+        for free in [None, Some(3.0), Some(30.0)] {
+            let p = choose_plan(InferenceMode::Hybrid, Capabilities { whisper: true, translate: true }, free, 0, 0);
+            assert!(p.whisper_gpu);
+            assert!(!p.translate_gpu);
+        }
+        let p = choose_plan(InferenceMode::Hybrid, Capabilities { whisper: false, translate: true }, None, 0, 0);
+        assert!(!p.whisper_gpu && !p.translate_gpu);
+    }
+
     #[test]
     fn loading_only_finishes_after_both_models_and_keeps_failure_count() {
         let mut status = InferenceStatus::new(InferenceMode::Auto);

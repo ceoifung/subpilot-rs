@@ -5,7 +5,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "dev:gpu": "node scripts/desktop.mjs gpu dev",
+    "build:gpu": "node scripts/desktop.mjs gpu build",
+    "dev:cpu": "node scripts/desktop.mjs cpu dev",
+    "build:cpu": "node scripts/desktop.mjs cpu build"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

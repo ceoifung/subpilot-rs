@@ -8815,6 +8815,12 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
     WHISPER_ASSERT(n_frames <= n_audio_ctx * 2);
     WHISPER_ASSERT(ctx->params.dtw_aheads_preset != WHISPER_AHEADS_NONE);
 
+    // Short final windows have fewer audio tokens than the median filter width.
+    // Keep their normal segment timestamps instead of aborting in median_filter.
+    if (n_frames / 2 <= medfilt_width) {
+        return;
+    }
+
     // FIXME: Allocating mem everytime we call this func
     // Our ggml buffer should be pre-allocated somewhere during init and reused
     // when we call this function
@@ -8922,6 +8928,7 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
 
     // Place timestamps on segments
     int32_t last_v = 0;
+    const auto seg_end = state->result_all.begin() + i_segment + n_segments;
     auto seg_i = state->result_all.begin() + i_segment;
     auto tok_i = seg_i->tokens.begin();
     for (int i = 0; i < alignment->ne[1]; ++i) {
@@ -8932,20 +8939,27 @@ static void whisper_exp_compute_token_level_timestamps_dtw(
             last_v = v;
 
             // Skip non-text tokens
-            while (!(tok_i->id < whisper_token_eot(ctx))) {
-                ++tok_i;
+            // SubPilot: never dereference an exhausted segment/token iterator.
+            // The final text token can exhaust result_all; this is a native
+            // access violation, outside Rust's error handling.
+            while (seg_i != seg_end) {
                 if (tok_i == seg_i->tokens.end()) {
                     ++seg_i;
-                    tok_i = seg_i->tokens.begin();
+                    if (seg_i != seg_end) {
+                        tok_i = seg_i->tokens.begin();
+                    }
+                } else if (tok_i->id < whisper_token_eot(ctx)) {
+                    break;
+                } else {
+                    ++tok_i;
                 }
+            }
+            if (seg_i == seg_end) {
+                break;
             }
 
             tok_i->t_dtw = timestamp;
             ++tok_i;
-            if (tok_i == seg_i->tokens.end()) {
-                ++seg_i;
-                tok_i = seg_i->tokens.begin();
-            }
         }
     }
 

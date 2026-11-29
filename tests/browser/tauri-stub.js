@@ -1,7 +1,7 @@
 // 仅由/player-repro注入，不进入桌面应用；播放/拖拽仍执行真实前端代码。
 (() => {
-  let next = 0;
-  let settings = { ask_language: true, source_lang: 'en', target_lang: '简体中文', inference_mode: 'auto' };
+  let next = 0, fullscreen = false, maximized = false;
+  let settings = { ask_language: false, source_lang: 'en', target_lang: '简体中文', inference_mode: 'hybrid' };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
     transformCallback(callback, once = false) {
@@ -12,9 +12,12 @@
     unregisterCallback(id) { delete window[`_${id}`]; },
     convertFileSrc(path) { return path; },
     async invoke(command, args) {
+      if (command === 'plugin:window|is_maximized') return maximized;
+      if (command === 'plugin:window|toggle_maximize') { maximized = !maximized; return; }
+      if (command === 'toggle_fullscreen') { fullscreen = !fullscreen; return fullscreen; }
       if (command === 'get_settings') return { ...settings };
       if (command === 'set_settings') { settings = { ...args.settings }; return null; }
-      if (command === 'get_inference_status') return { active_mode: 'auto', whisper: 'pending', translate: 'pending', plan: null, notes: ['浏览器测试无AI后端'] };
+      if (command === 'get_inference_status') return { active_mode: 'hybrid', whisper: 'pending', translate: 'pending', plan: null, notes: ['浏览器测试无AI后端'] };
       if (command === 'get_model_status') return [{ rel: 'browser-test', display: '浏览器播放测试', missing: false }];
       if (command === 'get_playlist') return [];
       if (command === 'get_batch_status') return { running: false, total: 0, done: 0, failed: 0, files: [] };

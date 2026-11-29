@@ -5,6 +5,32 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+    #[test]
+    fn unicode_hash_and_ellipsis_filename_serves_bytes_and_seek_range() {
+        let dir = std::env::temp_dir().join(format!("subpilot-media-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("视频 #..._top.mp4");
+        std::fs::write(&path, b"0123456789").unwrap();
+        let server = MediaServer::start().unwrap();
+        let url = server.url_for(path.to_str().unwrap());
+        let target = url.splitn(4, '/').nth(3).unwrap();
+        for (range, status, payload) in [("", "200 OK", "0123456789"), ("Range: bytes=3-6\r\n", "206 Partial Content", "3456")] {
+            let mut stream = TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+            write!(stream, "GET /{target} HTTP/1.1\r\nHost: localhost\r\n{range}\r\n").unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")), "{response}");
+            assert_eq!(response.split_once("\r\n\r\n").unwrap().1, payload);
+        }
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+}
+
 pub struct MediaServer {
     port: u16,
     token: String,
@@ -107,7 +133,10 @@ fn handle_conn(mut stream: TcpStream, token: &str) {
         }
     };
     let path = percent_decode(enc);
-    if path.contains("..") {
+    if std::path::Path::new(&path)
+        .components()
+        .any(|component| component == std::path::Component::ParentDir)
+    {
         let _ = write_simple(&mut stream, 403, "Forbidden", 0, "", None);
         return;
     }

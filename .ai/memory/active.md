@@ -4,8 +4,10 @@
 - browser-current: 用户授权打开网页真实播放/拖拽；已新增浏览器复现页复用实际main.js/Hls/控制器/CSS，Edge原始流三次拖拽和旧遮罩同帧对照完成。
 - browser-status: browser-tested-in-Edge；原始流各一次seek/seeked，采样帧递增；慢速对照直接确认旧遮罩整幅压暗。未完整复现原始流“两次闪”，未验收WSLWebKit。
 - browser-repro: http://127.0.0.1:5173/player-repro；测试服务由node tests/browser/repro-server.mjs运行（本次exec会话29673），保留页面且视频已暂停；Tauri/AI为空后端，不占17430。
-- current: 复用底部处理进度显示启动模型加载：真实检查/识别/翻译阶段、完成数与错误，全部初始化完毕才显示就绪并交还字幕/批量进度。
-- status: complete；Node30/Rust12通过（另2网络ignore），Vite/CPU/CUDA构建与真实后台加载阶段观测通过，独立审查无P0/P1；本轮不启动UI。
+- current: 在原生 Windows 环境验证 SubPilot 开发启动路径，定位并处理实际构建阻塞。
+- status: in-progress；用户已授权安装 LLVM/Clang；Windows MSVC 与 Vite 正常，Tauri 首次构建因 Whisper/llama bindgen 找不到 libclang.dll 退出。
+- next: 安装 LLVM，配置 LIBCLANG_PATH 后重试 CPU 版 Windows Tauri 启动。
+- open-questions: 此机器没有应用模型和仓库 ffmpeg，验证启动窗口与完整媒体识别需依赖下载模型/安装 ffmpeg。
 - startup: 2026-10-15已将Vite/Tauri开发端口1430改为17430；1430落在Windows保留范围1349..1448，WSL镜像网络bind失败。后台Vite HTTP200并关闭，无窗口/无残留。
 - context: 修复均在 main 工作区**未提交**；基线 fd81bdc。
 - seek-preempt: 拖动暂停/stop/seek均递增epoch中止当前推理；本地和URL点播优先目标，URL点播按未覆盖窗口回填，后一次已覆盖seek也取消旧待处理目标。
@@ -33,3 +35,62 @@
 - android-kotlin-perf: (2026-10-21 晚) encode 占 99% 耗时实锤(24.6s/块 vs decode 0.3s)。已做: 线程 8(A/B 最优)、块 20s(RTF 2.5→1.25)、march 实测反而更慢(34.9s) 弃用、KleidiAI v1.31.0 vendor+编译入产物(38 符号)但**真机收益未验证**(kleidi 加速 int4/int8, whisper f16 encoder 未必吃到)。下一步: 真机 selftest 测 KleidiAI 版耗时; 若无效→考虑 whisper 模型换量化 encoder 或 Vulkan/Adreno。master whisper 已回 vendored(未真机回归, 风险点)。q5 量化内核在 NDK r27 崩溃的教训已写入代码注释。
 - android-kotlin-perf-final: **KleidiAI 真机验证通过 (2026-10-22): encode 24.6s→4.7s (5.2×), 自检 15s 音频 6.2s (RTF 0.41), 播放中块耗时 4.2-4.8s/20s块 — 实时识别达成且有余量**。生效路径: master ggml + GGML_CPU_KLEIDIAI + q8_0 量化权重 (kai int8 内核吃满)。字幕与画面同步(截屏实锤)。m1 阶段完整收官: 播放/识别/字幕全链路+实时。
 - android-mt: 翻译 Spike 真机跑通(2026-10-23): LiteRT-LM 0.18(litertlm-android, Maven 有, Kotlin 2.4 强制)+Qwen2.5-1.5B q8 .task 格式(原生 GGUF 报 Unsupported file format! 需 litert-community 转换版)+桌面同款提示词(人设/前文参考/JSON数组)。实测: 冷加载5s/热350ms, 2句1.1s 质量正确。解析三级兜底(JSON→编号行→整段, 1.5B 不守 JSON 契约)。模型下载已并入统一弹窗(hf-mirror 多源)。FUSE: shell 推送文件 listFiles 不可见但精确路径可读。待做: Step1 管线(翻译队列+Cue.zh+黄色行) Step2 分阶段加载/后端接线 Step3 双语UI/导出/缓存。
+
+## 2026-11-29 播放崩溃排查
+- status: awaiting-confirmation（实现与无界面回归完成；用户桌面播放效果尚待确认，不写 journal/progress 结案）
+- branch: main；保留原有 active.md 改动和 tests/video1.mp4，未提交。
+- changes: DTW 最后 token 后越过 result_all.end 的原生越界保护；Whisper 共享 context 全推理生命周期加锁并在取得锁后校验 epoch；取消回调 Arc+Mutex 管理所有权消除每块泄漏；翻译 n_batch=n_ctx 避免超过默认2048 token 原生断言；native 源码变更监听/增量覆盖复制；Windows CRLF 测试兼容。
+- validation: Node 30/30；Rust 常规13通过（2项原有显式集成未跑）；取消回调 clone/clear/drop 单测通过（fork 自带 nightly test feature，用命令级 RUSTC_BOOTSTRAP=1）；实际2501-token翻译prefill单测通过；npm build 与 CPU cargo build 成功。
+- video1: playback_regression 实际CPU模型完整处理174.8秒中文视频，66条识别结果、6次取消后恢复成功，每30秒片段抽样3条译英文成功；日志 playback-fixed.log。并未测试真实桌面拖动、CUDA或并发换源。
+- commands: SUBPILOT_MODELS_DIR 显式设置为 %APPDATA%/subpilot/models；LIBCLANG_PATH=E:/subpilot-rs/.local-tools/libclang/clang/native（临时 pip libclang，目录仅本地git exclude）；cargo run --manifest-path src-tauri/Cargo.toml --example playback_regression -- E:/subpilot-rs/tests/video1.mp4；长提示词 cargo test --manifest-path src-tauri/Cargo.toml --bin subpilot long_prompt_does_not_abort_native_decoder -- --ignored --nocapture。
+- review: 独立Reviewer两轮无阻塞问题。未改Windows/FORCE:MULTIPLE配置；其既有符号隔离风险不能认为本次已验证消除。
+- next: 用户重新构建并验证持续播放/反复快进快退；得到真实反馈后按 Code Compass 写 journal 和进度。
+
+## 2026-11-29 UI 重构
+- status: superseded；用户明确反馈偏字幕工具，已按下节改为播放器优先。
+- current: 使用 frontend-design 重构 index.html / style.css，保留原有播放器ID与后端接口。
+- design: 雾灰工具栏 #edf0f5、深蓝放映区 #142034、鸢尾蓝操作 #5262c6；Segoe UI Variable / Microsoft YaHei UI；文件操作、字幕语言与播放控制分层。统一弹窗与列表，窄屏换行，焦点与减少动画偏好。
+- validation: Edge桌面/390px窄屏已截图检查，批量与设备设置弹窗已打开；video1通过HTTP真实播放、快进10秒、快退10秒、暂停均有效且目标帧继续提交。AI后端为测试桩，不代表Tauri推理回归。Node30项与Vite构建通过；独立Reviewer无阻塞，静音按钮aria-pressed建议已落实。
+- next: 用户查看UI并反馈视觉偏好；收到真实确认后写 journal/progress。
+
+## 2026-11-29 播放器优先修订
+- status: awaiting-confirmation（播放器优先/GPU混合模式及短尾段修补均已实现验证；用户观感反馈待确认）
+- feedback: 用户认为上一版偏字幕工具，要求播放器为主，默认GPU识别/CPU翻译。
+- changes: 深色48px紧凑顶栏、黑色视频区、底部进度和播放控制；字幕设置移入次级弹窗，批量/设备收进更多菜单；默认不询问语言直接播放；Ctrl+O、F/双击全屏、Escape退出。fullscreen走原生窗口command，按钮焦点上的Escape有回归测试。
+- inference: 新增Hybrid默认（GPU识别尝试、失败回退CPU；翻译固定CPU）；Auto/CPU/GPU仍保留，既有显式模式不全局覆盖。AppSettings/ModelCache/前端默认一致。本机settings已备份到.local-tools/settings-before-hybrid.json并切Hybrid/ask_language=false，保留zh→English。
+- validation: Node31项、Rust14项通过（3项显式模型/网络测试默认忽略）；Vite和cuda-whisper桌面构建成功；实际video1前30秒中文ASR成功、CPU翻译调用成功，hybrid-infer.log的DEVICE_PLAN=hybrid/whisper:gpu/translate:cpu且DEVICE_MODE_OK，要求GPU断言通过。
+- desktop: 已启动新GPU版（CUDA12.9、RTX4060、仅识别启用CUDA）；桌面AX状态明确显示“识别GPU / 翻译CPU”。已观察原生全屏画面与恢复窗口状态。用户正在接管窗口测试，不继续抢操作。
+- review: Code Compass独立Reviewer无剩余静态阻塞；全屏Escape前置焦点过滤建议已修复并测试。
+- running: 桌面exec session24754，Vite后台PID56332/端口17430；测试服务5173可关闭，不影响桌面。启动环境需CUDA12.9/bin在PATH；npm run dev:gpu/build:gpu提供cuda-whisper入口。首次GPU编译约9分钟，LIBCLANG_PATH仍用.local-tools下的本地DLL。
+- next: 用户对播放器优先布局与GPU识别体验反馈后再写journal/progress。
+
+- runtime-followup: 桌面真实播放曾触发 native abort：median_filter 断言 filter_width < a->ne[2]（hybrid-desktop.log）；DTW入口已跳过 n_frames/2<=medfilt_width 短尾段、保留原段时间戳，独立Reviewer确认维度与<=边界正确。
+- tail-validation: 修补已编入GPU桌面程序；hybrid-full-regression.log全174.8秒按60秒窗71segments + CPU抽样英文翻译 + 6次取消PASS；hybrid-player-chunks.log按实际首12秒/后30秒窗覆盖全视频94segments + 6次取消PASS。playback_regression新增--asr-only/--player-chunks与SUBPILOT_CHECK_LANG/CHUNK供复现。
+- latest-running: 新修补版GPU桌面已重新启动，PID64104、exec session99901，窗口响应正常；日志hybrid-desktop-fixed.log，无本次断言。旧exec24754已因上述断言退出；Vite17430仍保留。5173测试服务已关闭。
+- next: 用户继续手动验证；收到真实反馈后再写journal/progress。
+
+## 2026-11-29 无边框窗口与输入框
+- status: awaiting-confirmation（实现/构建/测试及桌面检查完成；用户最终观感待确认，确认前不写journal/progress）
+- request: 鼠标点击输入框不出现突兀外框；去系统标题栏，最小化/最大化/关闭整合顶部菜单。
+- current: decorations=false；Tauri内置显式bare拖动区域（logo及静态子元素/mediaTitle/header空白）和明确的窗口权限；独立window-chrome管理按钮/最大化状态，保留键盘focus-visible提示。
+
+- native-check: 已观察无系统标题栏、自定义最大化/还原标签切换与最小化；最小化后用sky恢复。鼠标输入截图无外框；原生退出code0。拖动自动化尚未确认，改用静态标题元素明确标记data-tauri-drag-region自匹配，避免依赖deep；待最终验证。
+- extra-request: 用户要求中心恢复“闻弦歌知雅意”、修启动白屏。已加空状态中心格言，播放时随dropHint隐藏；窗口/WebView原生backgroundColor=#000000、Dark主题，HTML在外部CSS前声明深色首帧背景与color-scheme，不延迟显示窗口。
+
+- final-validation: Node36/36、Vite和GPU构建通过；Reviewer两轮无阻塞。原生菜单按钮最大化/还原/最小化已观察，关闭按钮触发后进程正常退出；顶部拖动已观察位置变化但自动化位移不稳定，仍需用户确认手感。
+- startup-console: debug分支原先保留CUI子系统，改为Windows平台dev/release都windows_subsystem=windows；重新构建后解析PE头确认Subsystem=2（GUI），不会创建控制台；ffmpeg和nvidia-smi已有CREATE_NO_WINDOW。
+- startup-white: 原生window/WebView背景设#000000且Dark主题；HTML在外部CSS之前内联黑色背景/color-scheme；两次启动首屏截图在AI模型尚未就绪时已显示深色和“闻弦歌 · 知雅意”，没有观察到白色初始界面。该格言位于dropHint，播放后不覆盖视频。
+- final-running: GPU GUI版桌面已重新启动PID56720；日志chrome-final.log/chrome-final-error.log；Vite17430仍是PID56332。保留给用户自行测试，不再自动抢操作。
+
+## 2026-11-29 加载持续缓冲
+- status: awaiting-confirmation（实现/原生播放验证完成，用户后续体验反馈待确认）
+- evidence: 当前视频文件名含 #...，媒体server path.contains("..")误拒绝正常文件；ffprobe为H264/AAC可正常识别。错误事件未清除缓冲提示。正在修正为ParentDir组件判断并加HTTP回归。
+
+- fix: media_server只拒绝Path::components中的ParentDir，允许合法中文/空格/#/...文件名；main.js媒体error先hideLoading，清理延迟提示计时器和已显示角落缓冲。
+- validation: 同HTTP回归在旧判断下稳定403失败、修复后200完整读取和206 Range字节均通过；Node36通过、GPU构建通过、Reviewer无阻塞。原生重新打开用户原视频，AX读到同一文件mediaTitle且00:10/02:02，实际进度已前进，无持续缓冲。
+- runtime: 修复版PID58272，buffering-desktop.log/buffering-desktop-error.log；GPU识别CPU翻译、模型目录显式指向APPDATA/subpilot/models。保留原视频播放供用户测试，不再自动操作。
+
+## 2026-11-29 源码启动环境
+- status: in-progress
+- request: npm run dev:gpu 缺libclang；用户询问是否必须CUDA。CPU无需CUDA但两种构建均需要libclang；此前手动环境注入未写入入口是缺陷。
+- changes: scripts/desktop.mjs统一CPU/GPU dev/build环境发现，尊重显式libclang路径，GPU选择新CUDA并仅子进程注入PATH；新增dev:cpu/build:cpu，README纠正“无需补丁”说明。待验证。

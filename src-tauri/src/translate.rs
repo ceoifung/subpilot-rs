@@ -165,6 +165,9 @@ impl TranslateEngine {
         };
         LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(n_ctx))
+            // generate 一次提交完整 prompt；必须覆盖允许的上下文长度。
+            // 默认 n_batch=2048，长字幕/前文超过它会触发 native GGML_ASSERT。
+            .with_n_batch(n_ctx)
             .with_offload_kqv(on_gpu)
             .with_op_offload(on_gpu)
             .with_n_threads(threads as i32)
@@ -320,5 +323,33 @@ impl TranslateEngine {
             return Err("翻译结果为空".into());
         }
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod crash_regressions {
+    use super::*;
+    #[test]
+    #[ignore = "requires the installed translation model; native regression"]
+    fn long_prompt_does_not_abort_native_decoder() {
+        let engine =
+            TranslateEngine::with_device(&TranslateEngine::find_model().unwrap(), false).unwrap();
+        let prompt = "hello ".repeat(2500);
+        let n = engine
+            .model
+            .vocab()
+            .tokenize(prompt.as_bytes(), true, true)
+            .len();
+        assert!(n > 2048 && n + 4 < engine.n_ctx as usize);
+        println!("Native long-prompt regression: {n} tokens");
+        assert!(!engine.generate(&prompt, 1, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn complete_prompt_fits_native_batch_limit() {
+        for on_gpu in [false, true] {
+            let params = TranslateEngine::context_params(on_gpu, 4096);
+            assert!(params.n_batch() >= 4096);
+        }
     }
 }

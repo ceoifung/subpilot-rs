@@ -22,14 +22,14 @@ function setup(invoke) {
 const old = { ask_language: false, source_lang: 'ja', target_lang: 'English' };
 const status = { active_mode: 'auto', whisper: 'gpu', translate: 'cpu', plan: { reason: '自动预算' }, notes: [] };
 
-test('旧设置保留语言，设备面板默认自动并显示本次配置', async () => {
+test('旧设置保留语言，设备面板默认GPU识别CPU翻译并显示本次配置', async () => {
   const { api, $ } = setup(async command => command === 'get_settings' ? old : status);
   await api.ready;
   await $('btnInference').handlers.click(); await tick();
-  assert.equal(api.settings.inference_mode, 'auto');
+  assert.equal(api.settings.inference_mode, 'hybrid');
   assert.equal($('langSelect').value, 'ja');
   assert.equal($('targetSelect').value, 'English');
-  assert.equal($('inferenceMode').value, 'auto');
+  assert.equal($('inferenceMode').value, 'hybrid');
   assert.match($('inferenceStatus').textContent, /识别设备配置：GPU · 翻译设备配置：CPU/);
 });
 
@@ -76,8 +76,8 @@ test('保存失败撤回选择并显示错误，后续保存仍可成功', async
   });
   await api.ready;
   $('inferenceMode').value = 'cpu'; await $('inferenceMode').handlers.change();
-  assert.equal(api.settings.inference_mode, 'auto');
-  assert.equal($('inferenceMode').value, 'auto');
+  assert.equal(api.settings.inference_mode, 'hybrid');
+  assert.equal($('inferenceMode').value, 'hybrid');
   assert.match($('inferenceNotice').textContent, /保存失败.*磁盘不可写/);
   fail = false; $('inferenceMode').value = 'gpu'; await $('inferenceMode').handlers.change();
   assert.equal(api.settings.inference_mode, 'gpu');

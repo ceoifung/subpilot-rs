@@ -66,3 +66,33 @@ test('原生HLS重定向主清单按最终URL解析，ENDLIST点播和直播分�
   await ctx.inspectNativeHls('https://cdn.example/live', 1, { aborted: false });
   assert.equal(reports[1].seekable, false); assert.equal(reports[1].duration, 0);
 });
+
+test('原生全屏按钮保持状态，焦点在按钮上时Escape仍能退出', async () => {
+  const classes = new Set(), handlers = {}, elements = new Map();
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, { attrs: {}, addEventListener(name, fn) { handlers[id + ':' + name] = fn; }, setAttribute(k, v) { this.attrs[k] = v; } });
+    return elements.get(id);
+  };
+  let enabled = false, calls = 0;
+  const document = { querySelector() { return { addEventListener() {} }; }, body: { classList: {
+    toggle(k, v) { if (v) classes.add(k); else classes.delete(k); }, contains(k) { return classes.has(k); },
+  } }, addEventListener(name, fn) { handlers[name] = fn; } };
+  const ctx = vm.createContext({ $, document, video: { addEventListener() {} }, statusText: {}, invoke: async command => {
+    assert.equal(command, 'toggle_fullscreen'); calls++; enabled = !enabled; return enabled;
+  } });
+  const fullscreen = source.slice(source.indexOf('async function toggleFullscreen()'), source.indexOf("$('splashOpen').addEventListener"));
+  const keyboard = source.slice(source.indexOf("document.addEventListener('keydown', e => {"), source.indexOf('// ===== 播放列表 (右侧'));
+  vm.runInContext(fullscreen + keyboard, ctx);
+  await handlers['btnFullscreen:click']();
+  assert.equal(classes.has('player-fullscreen'), true);
+  assert.equal($('btnFullscreen').attrs['aria-label'], '退出全屏');
+  let prevented = false;
+  handlers.keydown({ code: 'Escape', target: { closest() { return {}; } }, preventDefault() { prevented = true; } });
+  await tick();
+  assert.equal(prevented, true);
+  assert.equal(calls, 2);
+  assert.equal(classes.has('player-fullscreen'), false);
+  let opened = false; $('btnOpen').click = () => { opened = true; };
+  handlers.keydown({ ctrlKey: true, code: 'KeyO', target: { closest() { return {}; } }, preventDefault() {} });
+  assert.equal(opened, true);
+});

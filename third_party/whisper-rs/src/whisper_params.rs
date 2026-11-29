@@ -48,7 +48,7 @@ pub struct FullParams<'a, 'b> {
     phantom_tokens: PhantomData<&'b [c_int]>,
     grammar: Option<Vec<whisper_rs_sys::whisper_grammar_element>>,
     progress_callback_safe: Option<Arc<Box<dyn FnMut(i32)>>>,
-    abort_callback_safe: Option<Arc<Box<dyn FnMut() -> bool>>>,
+    abort_callback_safe: Option<Arc<std::sync::Mutex<Box<dyn FnMut() -> bool>>>>,
     segment_calllback_safe: Option<Arc<SegmentCallbackFn>>,
 }
 
@@ -625,25 +625,22 @@ impl<'a, 'b> FullParams<'a, 'b> {
     {
         use std::ffi::c_void;
 
-        unsafe extern "C" fn trampoline<F>(user_data: *mut c_void) -> bool
-        where
-            F: FnMut() -> bool,
-        {
-            let user_data = &mut *(user_data as *mut F);
-            user_data()
+        unsafe extern "C" fn trampoline(user_data: *mut c_void) -> bool {
+            let callback = &*(user_data as *const std::sync::Mutex<Box<dyn FnMut() -> bool>>);
+            // Cloned params share this callback; serialize FnMut access.
+            callback.lock().map(|mut f| f()).unwrap_or(true)
         }
 
         match closure.into() {
             Some(closure) => {
-                // SubPilot 补丁: 上游双重装箱 (Box<Box<dyn>>) 与 trampoline::<F> 的
-                // 单层解引用类型不匹配 — 非零捕获的闭包会按 F 布局读 Box<dyn> 的
-                // (data, vtable) 头部垃圾, 回调返回值随机 (实测恒 true, 识别被误中止)。
-                // 改为单层 Box::new(closure), 与 trampoline::<F> 的解释一致。
-                let closure = Box::into_raw(Box::new(closure));
+                // Keep the allocation alive across FullParams clones and release it
+                // when the last owner drops; never leak a Box::into_raw per clip.
+                let closure: Box<dyn FnMut() -> bool> = Box::new(closure);
+                let closure = Arc::new(std::sync::Mutex::new(closure));
 
-                self.fp.abort_callback = Some(trampoline::<F>);
-                self.fp.abort_callback_user_data = closure as *mut c_void;
-                self.abort_callback_safe = None;
+                self.fp.abort_callback = Some(trampoline);
+                self.fp.abort_callback_user_data = Arc::as_ptr(&closure) as *mut c_void;
+                self.abort_callback_safe = Some(closure);
             }
             None => {
                 self.fp.abort_callback = None;
@@ -894,6 +891,29 @@ mod test_whisper_params_initial_prompt {
                     .unwrap()
             }
         }
+    }
+
+    #[test]
+    fn abort_callback_clone_replace_and_drop() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let flag = Arc::new(AtomicBool::new(false));
+        let weak = Arc::downgrade(&flag);
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_abort_callback_safe(move || flag.load(Ordering::SeqCst));
+        let cloned = params.clone();
+        let invoke = |p: &FullParams| unsafe {
+            p.fp.abort_callback.unwrap()(p.fp.abort_callback_user_data)
+        };
+        assert!(!invoke(&cloned));
+        weak.upgrade().unwrap().store(true, Ordering::SeqCst);
+        assert!(invoke(&params));
+        params.set_abort_callback_safe::<_, fn() -> bool>(None::<fn() -> bool>);
+        assert!(params.fp.abort_callback.is_none());
+        assert!(invoke(&cloned));
+        drop(params);
+        assert!(weak.upgrade().is_some());
+        drop(cloned);
+        assert!(weak.upgrade().is_none(), "callback must release captures");
     }
 
     #[test]

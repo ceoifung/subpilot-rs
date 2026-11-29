@@ -578,7 +578,7 @@ struct CachedModels {
 
 impl ModelCache {
     pub fn new() -> Self {
-        Self::with_mode(InferenceMode::Auto)
+        Self::with_mode(InferenceMode::default())
     }
 
     pub fn with_mode(mode: InferenceMode) -> Self {

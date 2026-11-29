@@ -14,7 +14,8 @@ mod translate;
 mod whisper_engine;
 
 fn main() {
-    let mode = match std::env::args().nth(1).as_deref().unwrap_or("auto") {
+    let mode = match std::env::args().nth(1).as_deref().unwrap_or("hybrid") {
+        "hybrid" => inference::InferenceMode::Hybrid,
         "auto" => inference::InferenceMode::Auto,
         "cpu" => inference::InferenceMode::Cpu,
         "gpu" => inference::InferenceMode::Gpu,
@@ -55,6 +56,10 @@ fn main() {
     assert_eq!(status.loading.stage, inference::ModelLoadStage::Ready);
     assert_eq!(status.loading.completed, 2);
     println!("DEVICE_PLAN: {}", serde_json::to_string(&status).unwrap());
+    if mode == inference::InferenceMode::Hybrid {
+        assert!(!llm.lock().unwrap().on_gpu());
+        if std::env::args().any(|a| a == "--require-hybrid-gpu") { assert!(whisper.on_gpu(), "本次验证要求实际GPU识别"); }
+    }
     if mode == inference::InferenceMode::Cpu {
         assert!(!whisper.on_gpu());
         assert!(!llm.lock().unwrap().on_gpu());
@@ -68,7 +73,7 @@ fn main() {
                 0.0,
                 30.0,
                 &whisper_engine::WhisperParams {
-                    language: Some("en".into()),
+                    language: Some(std::env::var("SUBPILOT_CHECK_LANG").unwrap_or("en".into())),
                 },
                 None,
             )

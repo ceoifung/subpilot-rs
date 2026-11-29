@@ -2,6 +2,8 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { attachWindowChrome } from './window-chrome.mjs';
 import Hls from 'hls.js';
 import { PlayerController } from './player-controller.mjs';
 import { ModelLoadingIndicator } from './model-loading.mjs';
@@ -16,6 +18,7 @@ const timeLabel = $('timeLabel');
 const statusText = $('statusText');
 const statusBar = $('statusBar');
 const modelLoadingIndicator = new ModelLoadingIndicator(statusBar, statusText, $('statusProgress'));
+attachWindowChrome({ root: document, host: window, nativeWindow: getCurrentWindow(), onError: error => { statusText.textContent = `窗口操作失败：${error}`; } });
 
 // ===== 状态 =====
 let subDelay = 0;        // 字幕同步偏移(秒, 正=延后)
@@ -335,8 +338,8 @@ getCurrentWebview().onDragDropEvent(event => {
 });
 
 // ===== 应用配置: 后端 settings.json (与 playlist.json 同目录), 不依赖 localStorage =====
-let settings = { ask_language: true, source_lang: '', target_lang: '简体中文', inference_mode: 'auto' };
-let savedInferenceMode = 'auto';
+let settings = { ask_language: false, source_lang: '', target_lang: '简体中文', inference_mode: 'hybrid' };
+let savedInferenceMode = 'hybrid';
 async function loadSettings() {
   try {
     settings = { ...settings, ...await invoke('get_settings') };
@@ -376,7 +379,7 @@ const settingsReady = loadSettings();
 
 // 设备策略由后端在启动时确定；保存后提示重启，避免并发加载新旧模型。
 async function refreshInferenceStatus() {
-  const modeLabels = { auto: '自动', cpu: 'CPU', gpu: 'GPU' };
+  const modeLabels = { hybrid: 'GPU识别 / CPU翻译', auto: '自动', cpu: 'CPU', gpu: 'GPU' };
   const deviceLabels = { pending: '尚未加载', loading: '加载中', cpu: 'CPU', gpu: 'GPU', error: '加载失败' };
   try {
     const state = await invoke('get_inference_status');
@@ -481,6 +484,8 @@ async function loadVideo(path) {
   video.removeAttribute('src');
   video.load();
   video.dataset.path = path;
+  $('mediaTitle').textContent = path.split(/[\\/]/).pop().split('?')[0] || '正在播放';
+  $('mediaTitle').title = path;
   lastSubKey = '';
   subOrig.textContent = subZh.textContent = '';
   subOrig.style.display = subZh.style.display = 'none';
@@ -535,6 +540,7 @@ video.addEventListener('loadedmetadata', () => {
 
 // 视频加载失败提示 (缺解码器/文件不存在)
 video.addEventListener('error', () => {
+  hideLoading();
   if (hlsPlayer) return; // 交给HLS有限次恢复，不能提前丢掉播放意图。
   player.reset();
   subtitleActive = false;
@@ -544,6 +550,25 @@ video.addEventListener('error', () => {
 });
 
 // ===== 播放控制 =====
+$('btnSubtitle').addEventListener('click', () => { $('subtitleSettingsOverlay').style.display = 'flex'; });
+$('subtitleSettingsClose').addEventListener('click', () => { $('subtitleSettingsOverlay').style.display = 'none'; $('btnSubtitle').focus(); });
+$('subtitleSettingsOverlay').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.stopPropagation(); $('subtitleSettingsClose').click(); }
+});
+async function toggleFullscreen() {
+  try {
+    // Native window fullscreen keeps video and playback controls together in WebView2.
+    const enabled = await invoke('toggle_fullscreen');
+    document.body.classList.toggle('player-fullscreen', Boolean(enabled));
+    $('btnFullscreen').setAttribute('aria-label', enabled ? '退出全屏' : '全屏');
+  } catch (e) { statusText.textContent = `无法全屏：${e}`; }
+}
+$('btnFullscreen').addEventListener('click', toggleFullscreen);
+video.addEventListener('dblclick', toggleFullscreen);
+document.querySelector('.tools-menu').addEventListener('click', e => {
+  if (e.target.closest('button')) e.currentTarget.open = false;
+});
+$('splashOpen').addEventListener('click', () => $('btnOpen').click());
 $('btnPlay').addEventListener('click', () => player.toggle());
 video.addEventListener('play', () => { $('btnPlay').textContent = '⏸'; });
 video.addEventListener('pause', () => { $('btnPlay').textContent = '▶'; });
@@ -587,7 +612,8 @@ video.addEventListener('timeupdate', () => {
 // 音量
 $('btnMute').addEventListener('click', () => {
   video.muted = !video.muted;
-  $('btnMute').textContent = video.muted ? '🔇' : '🔊';
+  $('btnMute').textContent = video.muted ? '静音' : '声音';
+  $('btnMute').setAttribute('aria-pressed', String(video.muted));
 });
 $('volBar').addEventListener('input', () => { video.volume = $('volBar').value / 100; });
 
@@ -853,8 +879,11 @@ setInterval(pollStatusBar, 800);
 
 // ===== 快捷键 =====
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyO') { e.preventDefault(); $('btnOpen').click(); return; }
+  if (e.code === 'Escape' && document.body.classList.contains('player-fullscreen')) { e.preventDefault(); toggleFullscreen(); return; }
   if (e.target.closest?.('input, select, textarea, button, [contenteditable]')) return;
   if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
+  else if (e.code === 'KeyF') { e.preventDefault(); toggleFullscreen(); }
   else if (e.code === 'ArrowLeft') player.seek(video.currentTime - 5);
   else if (e.code === 'ArrowRight') player.seek(video.currentTime + 5);
   else if (e.code === 'ArrowUp') { video.volume = Math.min(1, video.volume + 0.1); $('volBar').value = video.volume * 100; }

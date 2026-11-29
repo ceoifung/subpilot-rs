@@ -90,7 +90,7 @@ test('相同加载阶段重复轮询不重写状态文本，避免辅助阅读�
   assert.equal(writes, 2);
 });
 
-const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const blockStart = source.indexOf('let batchFinishedAt = 0;');
 const block = source.slice(blockStart, source.indexOf('pollStatusBar();\nsetInterval', blockStart));
 function pollSetup() {

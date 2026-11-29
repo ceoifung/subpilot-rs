@@ -11,7 +11,7 @@
 - 📋 播放列表：播放记录持久化（`%APPDATA%\subpilot` / `~/.local/share/subpilot`）
 - 💾 导出当前字幕；拖动进度条 seek 后识别自动从目标点优先补跑
 - 首次启动检测模型缺失 → 应用内下载（hf-mirror 直连、断点续传、可取消）
-- GPU 版：whisper 识别恒走 NVIDIA 显卡；翻译模型显存自适应（剩余 ≥10GB 才卸载，否则留 CPU）
+- GPU 版默认 GPU 识别、CPU 翻译；GPU 不可用时回退 CPU，设置中可选择其他设备策略。
 
 ## 架构
 
@@ -37,8 +37,14 @@
 
 ```bash
 ./run-dev.sh          # WSL: 一键启动 (含全部环境补丁)
-npm install && npm run tauri dev   # Windows 原生: 直接跑, 无需任何补丁
+npm install
+npm run dev:cpu       # 桌面CPU版，无需CUDA
+npm run dev:gpu       # 桌面GPU识别/CPU翻译，需要CUDA Toolkit
 ```
+
+Windows 源码编译的 CPU/GPU 两种模式都需要 MSVC C++ 工具链和 libclang。启动脚本会检测 `LIBCLANG_PATH`、项目本地 `.local-tools/libclang/clang/native`、标准 LLVM 安装目录和 Scoop LLVM。缺少 libclang 时可安装 LLVM，或在项目根运行 `python -m pip install libclang --target .local-tools/libclang`。这只是构建依赖，使用已编译的桌面程序无需安装 libclang。
+
+GPU 启动脚本自动选取标准安装目录中最新的 CUDA Toolkit，并将其 bin 加入本次进程的 PATH，不修改系统环境变量。可用 `SUBPILOT_CUDA_DIR` 或 `CUDACXX` 明确指定工具链；`CUDAARCHS` 未设置时尝试检测本机显卡架构。`npm run dev:gpu -- --check` / `npm run dev:cpu -- --check` 只检查环境，不打开窗口。`build:gpu` / `build:cpu` 使用相同环境检测打包。
 
 模型放置：`models/whisper-turbo/ggml-model.bin`（large-v3-turbo GGML）+ `models/qwen3-4b-q4km.gguf`，
 或直接用应用内下载（落到数据目录）。首次编译 10 分钟（要编 llama.cpp/whisper.cpp），之后增量秒级。

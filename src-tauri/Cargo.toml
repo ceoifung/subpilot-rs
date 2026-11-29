@@ -5,9 +5,9 @@ edition = "2021"
 
 [features]
 # GPU 版构建: npx tauri build -- --features cuda
-# 设置中选择自动/CPU/GPU；自动按两模型预算与播放余量分配，优先GPU识别。
+# 默认Hybrid=GPU识别/CPU翻译；auto保留整体预算，CPU/GPU可手动选择。
 cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
-# 二分诊断用: 单侧 GPU
+# 默认混合方案用 cuda-whisper；cuda-llama 保留二分诊断
 cuda-whisper = ["whisper-rs/cuda"]
 cuda-llama = ["llama-cpp-2/cuda"]
 

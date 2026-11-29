@@ -4,13 +4,37 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SubPilot</title>
+  <!-- The native window and first document paint share the same dark background. -->
+  <meta name="color-scheme" content="dark" />
+  <style>html,body{margin:0;background:#000;color:#e1e5ed;color-scheme:dark}</style>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <div id="app">
     <!-- 顶栏 -->
-    <header class="topbar">
-      <span class="logo">🎬 SubPilot</span>
+    <header class="topbar" data-tauri-drag-region>
+      <div class="logo" data-tauri-drag-region><span class="brand-mark" aria-hidden="true" data-tauri-drag-region><i data-tauri-drag-region></i><i data-tauri-drag-region></i></span>SubPilot</div>
+      <span id="mediaTitle" class="media-title" data-tauri-drag-region>双语字幕播放器</span>
+      <input id="urlInput" class="url-input" type="text" placeholder="视频链接，Enter 播放" aria-label="在线视频地址" autocomplete="off" spellcheck="false" />
+      <button id="btnOpen" title="打开视频 (Ctrl+O)">打开文件</button>
+      <button id="btnSubtitle" title="字幕语言与显示设置">字幕</button>
+      <button id="btnPlaylist" title="播放列表">列表</button>
+      <details class="tools-menu"><summary aria-label="更多功能">更多</summary><div class="tools-popover">
+        <button id="btnExport">导出字幕</button>
+        <button id="btnBatch">批量字幕导出</button>
+        <button id="btnInference">推理设备</button>
+      </div></details>
+      <div id="windowControls" class="window-controls" data-tauri-drag-region="false" role="group" aria-label="窗口控制">
+        <button id="windowMinimize" class="window-button" title="最小化" aria-label="最小化"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10" /></svg></button>
+        <button id="windowMaximize" class="window-button" title="最大化" aria-label="最大化"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="maximize-glyph" d="M3.5 3.5h9v9h-9z" /><path class="restore-glyph" d="M5.5 5.5v-3h8v8h-3m-8-5h8v8h-8z" /></svg></button>
+        <button id="windowClose" class="window-button window-close" title="关闭" aria-label="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg></button>
+      </div>
+    </header>
+    <div id="subtitleSettingsOverlay" class="batch-overlay" style="display:none">
+      <section class="batch-panel subtitle-settings" role="dialog" aria-modal="true" aria-labelledby="subtitleSettingsTitle">
+        <div class="batch-head"><span id="subtitleSettingsTitle">字幕设置</span></div>
+    <section class="translation-bar" aria-label="字幕与视频来源">
+      <span class="toolbar-caption">字幕语言</span>
       <select id="langSelect" title="识别语言">
         <option value="">自动检测</option>
         <option value="zh">中文</option>
@@ -21,26 +45,25 @@
         <option value="de">德语</option>
         <option value="ru">俄语</option>
       </select>
+      <span class="language-arrow" aria-hidden="true">→</span>
       <select id="targetSelect" title="译成">
         <option>简体中文</option>
         <option>繁體中文</option>
         <option>English</option>
       </select>
       <label class="chk"><input type="checkbox" id="bilingual" checked /> 双语</label>
-      <label class="chk" title="取消后打开视频不再弹语言选择, 直接用顶栏默认语言"><input type="checkbox" id="askLangChk" checked /> 每次询问语言</label>
-      <span class="spacer"></span>
-      <input id="urlInput" class="url-input" type="text"
-        placeholder="🌐 在线视频地址 (直链/m3u8, 支持直播), 回车播放" title="粘贴在线视频/音频地址; 后台分段抽取音轨, 边播边识别翻译" />
-      <button id="btnOpen" title="打开视频 (Ctrl+O)">📂 打开</button>
-      <button id="btnBatch" title="批量导出">📦 批量</button>
-      <button id="btnExport" title="导出SRT">💾 导出</button>
-      <button id="btnPlaylist" title="播放列表">📋 列表</button>
-      <button id="btnInference" title="AI推理设备设置">⚙ AI</button>
-    </header>
+      <label class="chk" title="取消后打开视频不再弹语言选择, 直接用字幕设置中的语言"><input type="checkbox" id="askLangChk" /> 每次询问语言</label>
+    </section>
+        <p class="batch-hint">打开视频后直接播放，字幕在后台生成。需要时可在这里调整语言。</p>
+        <div class="batch-actions"><button id="subtitleSettingsClose" class="batch-btn">完成</button></div>
+      </section>
+    </div>
+    <div id="playbackShell" class="playback-shell">
+
 
     <!-- 视频区 -->
     <main id="videoArea" class="video-area">
-      <video id="video" class="video-player"></video>
+      <video id="video" class="video-player" playsinline></video>
       <div id="subtitleOverlay" class="subtitle-overlay">
         <div id="subOrig" class="sub-orig"></div>
         <div id="subZh" class="sub-zh"></div>
@@ -52,28 +75,29 @@
       </div>
       <div id="dropHint" class="drop-hint">
         <div class="splash">
-          <div class="splash-logo">🎬</div>
-          <strong class="splash-slogan">闻弦歌 · 知雅意</strong>
-          <span class="splash-sub">把世界读给你听 · 本地 AI 双语字幕</span>
-          <em class="splash-action">拖入视频文件、点击「打开」，或在顶栏粘贴在线地址</em>
+          <h1 class="player-motto">闻弦歌 · 知雅意</h1>
+          <button id="splashOpen" class="splash-open">打开视频</button>
+          <p class="splash-action">拖入文件，或按 Ctrl + O</p>
         </div>
       </div>
     </main>
 
     <!-- 控制栏 -->
     <footer class="controls">
-      <button id="btnPlay" class="ctrl-btn">▶</button>
-      <button id="btnBack" class="ctrl-btn" title="后退10秒">⏪</button>
-      <input type="range" id="seekBar" class="seek-bar" min="0" max="1000" value="0" />
-      <button id="btnFwd" class="ctrl-btn" title="快进10秒">⏩</button>
+      <button id="btnPlay" class="ctrl-btn" title="播放 / 暂停（空格）" aria-label="播放或暂停">▶</button>
+      <button id="btnBack" class="ctrl-btn" title="后退10秒" aria-label="后退10秒">↶</button>
+      <input type="range" id="seekBar" aria-label="播放进度" class="seek-bar" min="0" max="1000" value="0" />
+      <button id="btnFwd" class="ctrl-btn" title="快进10秒" aria-label="快进10秒">↷</button>
       <span id="timeLabel" class="time-label">00:00 / 00:00</span>
       <span class="spacer"></span>
       <button id="btnSyncEarly" class="sync-btn" title="字幕提前0.2s">早·</button>
       <span id="syncLabel" class="sync-label">同步+0.0s</span>
       <button id="btnSyncLate" class="sync-btn" title="字幕延后0.2s">·晚</button>
-      <button id="btnMute" class="ctrl-btn">🔊</button>
-      <input type="range" id="volBar" class="vol-bar" min="0" max="100" value="85" />
+      <button id="btnMute" class="ctrl-btn" title="切换静音" aria-label="切换静音" aria-pressed="false">声音</button>
+      <input type="range" id="volBar" aria-label="音量" class="vol-bar" min="0" max="100" value="85" />
+      <button id="btnFullscreen" class="ctrl-btn" title="全屏 (F)" aria-label="全屏">⛶</button>
     </footer>
+    </div>
 
     <!-- 状态栏 -->
     <div id="statusBar" class="status-bar">
@@ -87,12 +111,13 @@
         <div class="lang-form">
           <label class="lang-row"><span>运行模式</span>
             <select id="inferenceMode" disabled>
-              <option value="auto">自动（推荐）</option>
+              <option value="hybrid">GPU识别 / CPU翻译（默认）</option>
+              <option value="auto">自动分配</option>
               <option value="cpu">CPU：识别和翻译</option>
               <option value="gpu">GPU：识别和翻译</option>
             </select>
           </label>
-          <p class="lang-hint">自动模式根据可用显存和两个模型的开销选择设备，并为视频播放留出余量；显存受限时优先GPU识别。GPU模式尝试加速两个模型，模型加载失败时回退CPU。</p>
+          <p class="lang-hint">默认使用GPU识别、CPU翻译，为播放保留资源。识别GPU不可用时回退CPU。也可手动选择其他模式。</p>
           <p id="inferenceStatus" class="inference-status" aria-live="polite">正在读取设备状态…</p>
           <p id="inferenceNotice" class="lang-hint" aria-live="polite">修改后自动保存，重启应用生效。</p>
         </div>
@@ -104,7 +129,7 @@
     <div id="modelOverlay" class="batch-overlay" style="display:none">
       <div class="batch-panel" style="width:540px;height:auto">
         <div class="batch-head">
-          <span>⬇️ 首次使用: 需要下载 AI 模型</span>
+          <span>准备你的离线字幕引擎</span>
         </div>
         <div class="batch-hint" id="modelHint">两个模型共约 3.8G，国内镜像直连、支持断点续传，完成后离线可用。</div>
         <div id="modelList" class="batch-list" style="min-height:120px"></div>
@@ -119,7 +144,7 @@
     <div id="langOverlay" class="batch-overlay" style="display:none">
       <div class="batch-panel" style="width:430px;height:auto">
         <div class="batch-head">
-          <span>🌐 字幕语言</span>
+          <span>选择字幕语言</span>
           <span id="dlgFile" class="batch-summary"></span>
         </div>
         <div class="lang-form">
@@ -148,7 +173,7 @@
             <input type="checkbox" id="dlgRemember" />
             <span>记住选择，以后不再询问</span>
           </label>
-          <div class="lang-hint">确认后才开始播放并出字幕；勾选记住后可在顶栏「每次询问语言」重新开启</div>
+          <div class="lang-hint">确认后才开始播放并出字幕；勾选记住后可在「字幕设置」中重新开启每次询问语言</div>
         </div>
         <div class="batch-actions">
           <span class="spacer"></span>
@@ -161,7 +186,7 @@
     <!-- 播放列表 (右侧, 默认隐藏) -->
     <aside id="playlistPanel" class="playlist-panel">
       <div class="pl-head">
-        <span>📋 播放列表 <span id="plCount" class="pl-count"></span></span>
+        <span>播放列表 <span id="plCount" class="pl-count"></span></span>
         <span class="pl-actions">
           <button id="plClear" class="pl-link" title="清空列表">清空</button>
           <button id="plHide" class="pl-link" title="收起">✕</button>
@@ -174,7 +199,7 @@
     <div id="batchOverlay" class="batch-overlay" style="display:none">
       <div class="batch-panel">
         <div class="batch-head">
-          <span>📦 批量字幕导出</span>
+          <span>批量字幕导出</span>
           <span id="batchSummary" class="batch-summary"></span>
         </div>
         <div class="batch-toolbar">

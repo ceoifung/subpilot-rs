@@ -1,5 +1,6 @@
 // SubPilot — Tauri 后端入口
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Both dev and release builds are desktop apps; a debug build must not flash a console.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod audio;
 mod inference;
@@ -36,7 +37,7 @@ pub struct AppSettings {
     pub source_lang: String,
     /// 默认目标语言
     pub target_lang: String,
-    /// 两个模型的设备策略；旧配置缺字段时迁移为自动。
+    /// 两个模型的设备策略；旧配置缺字段时使用GPU识别/CPU翻译。
     #[serde(default)]
     pub inference_mode: inference::InferenceMode,
 }
@@ -44,12 +45,19 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            ask_language: true,
+            ask_language: false,
             source_lang: String::new(),
             target_lang: "简体中文".to_string(),
-            inference_mode: inference::InferenceMode::Auto,
+            inference_mode: inference::InferenceMode::Hybrid,
         }
     }
+}
+
+#[tauri::command]
+fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let next = !window.is_fullscreen().map_err(|e| e.to_string())?;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
 }
 
 fn settings_path() -> std::path::PathBuf {
@@ -67,16 +75,16 @@ fn load_settings() -> AppSettings {
 mod settings_tests {
     use super::*;
     #[test]
-    fn old_settings_keep_language_and_default_to_auto() {
+    fn old_settings_keep_language_and_default_to_hybrid() {
         let old: AppSettings = serde_json::from_str(r#"{"ask_language":false,"source_lang":"ja","target_lang":"English"}"#).unwrap();
         assert!(!old.ask_language);
         assert_eq!(old.source_lang, "ja");
         assert_eq!(old.target_lang, "English");
-        assert_eq!(old.inference_mode, inference::InferenceMode::Auto);
+        assert_eq!(old.inference_mode, inference::InferenceMode::Hybrid);
     }
     #[test]
     fn modes_round_trip_and_unknown_values_are_rejected() {
-        for mode in [inference::InferenceMode::Auto, inference::InferenceMode::Cpu, inference::InferenceMode::Gpu] {
+        for mode in [inference::InferenceMode::Hybrid, inference::InferenceMode::Auto, inference::InferenceMode::Cpu, inference::InferenceMode::Gpu] {
             let settings = AppSettings { inference_mode: mode, ..Default::default() };
             let decoded: AppSettings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
             assert_eq!(decoded.inference_mode, mode);
@@ -194,6 +202,7 @@ fn main() {
             seek_notify,
             get_settings,
             set_settings,
+            toggle_fullscreen,
             get_inference_status,
             get_srt_content,
             write_text_file,
