@@ -40,6 +40,13 @@ pub struct AppSettings {
     /// 两个模型的设备策略；旧配置缺字段时使用GPU识别/CPU翻译。
     #[serde(default)]
     pub inference_mode: inference::InferenceMode,
+    /// 界面皮肤主题 ID（默认 "dark"，支持 dark/midnight/forest/amber/violet/light/paper/sakura）。
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+fn default_theme() -> String {
+    "dark".to_string()
 }
 
 impl Default for AppSettings {
@@ -49,6 +56,7 @@ impl Default for AppSettings {
             source_lang: String::new(),
             target_lang: "简体中文".to_string(),
             inference_mode: inference::InferenceMode::Hybrid,
+            theme: default_theme(),
         }
     }
 }
@@ -81,6 +89,7 @@ mod settings_tests {
         assert_eq!(old.source_lang, "ja");
         assert_eq!(old.target_lang, "English");
         assert_eq!(old.inference_mode, inference::InferenceMode::Hybrid);
+        assert_eq!(old.theme, "dark");
     }
     #[test]
     fn modes_round_trip_and_unknown_values_are_rejected() {

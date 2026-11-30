@@ -17,10 +17,10 @@
 - fix-summary: ①符号隔离=fork whisper-rs-sys(源码改名+objcopy 按 DWARF 定义位置分类); 严格链接。②字幕提前=DTW token 时间戳聚合段边界(注意: whisper.cpp DTW 只写 t_dtw 不改段 t0/t1); ③黏连=split_parts joiner 成对; ④wav 缓存键加路径/大小/mtime; ⑤语言偏好落 `~/.local/share/subpilot/settings.json`(get/set_settings 命令), 播放列表同目录 playlist.json。
 - validation: joint_gpu_smoke 同进程 whisper CUDA(sintel 台词识别) + llama CUDA("The End"→"结局", 42 tok/s)；nm 抽查 ggml_flash_attn_ext 与 wsp_ggml_flash_attn_ext 并存；CPU 构建回归通过。
 - known-issue(fixed): 打开视频触发 GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT) 卡死 — 已修复，详见 `2026-10-14-ggml-isolation-cuda-fix.md`（三次迭代教训：未定义引用要一并改名；std/CUB 弱实例不可改名；按定义位置分类是终案）。
-- known-issue(open): main 下载弹窗关闭后约 1.2 秒重弹、下载错误未反馈、模型存在性校验不足；均未修复。
+- known-issue(open): 下载错误未反馈、模型存在性校验不足（仅is_file）；关闭后重弹已于2026-11-30修复。
 - gpu-policy: 默认auto整体估算Whisper×1.5+1GiB、翻译+1.5GiB及播放2GiB，受限优先ASR；CPU两者CPU，GPU尝试两者，查运行时设备/预检state与context，初始化失败CPU回退。应用由设置选择，旧环境变量仅诊断例。
 - gpu-validation: 当前机器auto=GPU/CPU，cpu=CPU/CPU，gpu=GPU/GPU；CUDA_VISIBLE_DEVICES=-1下GPU模式CPU/CPU且有注记，真实30秒ASR/翻译成功。强卡30GiB仅策略测试，未5090实测。
-- ui-behavior: 打开视频必弹语言选择弹窗（源/目标），选择同步顶栏; 偏好落 settings.json; "仅播放"可跳过引擎; 空状态欢迎语=「闻弦歌 · 知雅意」(衬线+宽字距) + 副行"把世界读给你听 · 本地 AI 双语字幕"。
+- ui-behavior: (2026-11-30起) 语言选择弹窗与“每次询问语言”已移除，打开视频直接用字幕设置语言; 偏好落 settings.json; "仅播放"可跳过引擎; 空状态欢迎语=「闻弦歌 · 知雅意」(衬线+宽字距) + 副行"把世界读给你听 · 本地 AI 双语字幕"。
 - verification-limit: 手机轻量实时档未验证；Windows MSVC+CUDA 未实测（objcopy 需换 llvm 工具链）；release 全量 -g 体积增大需发版 strip。
 - pending: 提交本次修复；android 分支可回合并 objcopy 增强（其构建无 objcopy 兜底）。
 - release-v0.2.0: **已发布完成 (2026-10-16)**。四资产: CPU deb 6.6MB / CPU exe 50.8MB / GPU deb 627.9MB / GPU exe 407.6MB; Release 说明已写; rc1-rc3 Release 已清理。自检终值: PTX 阶梯 61/75/80×269+90×378 两侧齐全、89-SASS、fatbin 918M。GPU 628MB = 现代卡可用 CUDA 地板 (llama 新 ggml 单侧 617MB); v0.1.2 的 359MB 是 sm_52-only 意外、新卡不可用。再瘦身选项: cuda-whisper 单侧 GPU 变体 (v0.2.1)。发版全程见 journal/2026-10-15-gpu-fatbin-slim.md。
@@ -94,3 +94,18 @@
 - status: in-progress
 - request: npm run dev:gpu 缺libclang；用户询问是否必须CUDA。CPU无需CUDA但两种构建均需要libclang；此前手动环境注入未写入入口是缺陷。
 - changes: scripts/desktop.mjs统一CPU/GPU dev/build环境发现，尊重显式libclang路径，GPU选择新CUDA并仅子进程注入PATH；新增dev:cpu/build:cpu，README纠正“无需补丁”说明。待验证。
+
+## 2026-11-30 启动弹窗精简
+- status: awaiting-confirmation（实现与Node回归完成；用户桌面体验待确认，确认前不写journal）
+- request: 每次打开都弹各种设置（下载模型、语言等）不合理；只需检测模型存在，缺失才弹下载。
+- changes: main.js checkModels({show})——启动检查一次（后端未就绪最多重试10秒），齐全不弹；“稍后再说”后轮询只在面板可见时刷新进度、不再重弹；loadVideo遇“找不到”模型才再弹。删除langOverlay/askLanguages/askLangChk，打开视频直接按字幕设置语言启动字幕；旧settings ask_language=true被前端忽略并在下次保存时写false（后端字段保留以兼容）。
+- tests: 新增tests/model-overlay.test.mjs（3项）；player-session改为验证不弹语言直接启动。Node 43/43通过；main.js语法检查通过。WSL下vite build因node_modules为Windows版rollup原生包失败（环境问题，未在Windows构建验证）。
+
+## 2026-11-30 单击暂停与嵌入式播放列表
+- status: awaiting-confirmation（Node 44/44通过；WSL下vite因Windows版rollup无法启动，未做画面检查，待用户Windows下确认）
+- changes: index.html 新增.stage-row包住videoArea与playlistPanel（列表移入playbackShell，位于控制栏之上）；style.css列表改为flex:0 0 300px并排、.open显示（窄屏200px），去掉fixed悬浮/阴影/滑入；main.js视频单击220ms后player.toggle，dblclick取消待定单击并全屏，无视频源时单击无效。
+- tests: player-session新增单击/双击用例；全屏测试切片标记改为“// ===== 播放列表”。
+
+## 2026-11-30 现代多皮肤 UI 重塑与全屏控制栏自动隐藏
+- status: awaiting-confirmation（Node 49/49 与 Vite 构建通过；待用户确认现代化皮肤与播放条视觉效果）
+- changes: 按 frontend-design 规范重塑现代播放器 UI：净面曜黑/瓷白基底 + 毛玻璃面板 + 细微高光边框 + 空状态主题氛围光晕（视频播放恒为纯黑底）；8 套现代皮肤（极夜曜黑/深海星蓝/极光森屿/落日流金/霓虹暮紫/云端纯白/暖阳米白/落樱微醺，兼容 dark/light）；皮肤选择器改为 4 列双色球形色卡浮层；底部播放条升级为矢量 SVG 图标、胶囊式字幕同步微调与主题色渐进填充进度/音量轨道；全屏 2.5s 静止自动隐藏底部控制栏。

@@ -7,6 +7,8 @@ import { attachWindowChrome } from './window-chrome.mjs';
 import Hls from 'hls.js';
 import { PlayerController } from './player-controller.mjs';
 import { ModelLoadingIndicator } from './model-loading.mjs';
+import { attachThemePicker } from './themes.mjs';
+import { attachFullscreenControls } from './fullscreen-controls.mjs';
 
 // ===== DOM =====
 const $ = id => document.getElementById(id);
@@ -18,6 +20,13 @@ const timeLabel = $('timeLabel');
 const statusText = $('statusText');
 const statusBar = $('statusBar');
 const modelLoadingIndicator = new ModelLoadingIndicator(statusBar, statusText, $('statusProgress'));
+const fullscreenControls = attachFullscreenControls({
+  root: document,
+  body: document.body,
+  shell: $('playbackShell'),
+  controls: document.querySelector('.controls'),
+  video,
+});
 attachWindowChrome({ root: document, host: window, nativeWindow: getCurrentWindow(), onError: error => { statusText.textContent = `窗口操作失败：${error}`; } });
 
 // ===== 状态 =====
@@ -63,22 +72,25 @@ invoke('preload_models').catch(() => {});
 // ===== 模型下载引导 (缺模型时弹出, 对齐 Python 版) =====
 const modelOverlay = $('modelOverlay');
 let modelsReady = false;   // 后端确认过模型齐全才置 true
-let modelChecked = false;  // 是否成功拿到过一次状态
 
-async function checkModels() {
+// 只检查模型文件是否存在；缺失才弹下载面板。
+// show=false 时只刷新状态/面板内容，不主动弹出（用户点“稍后再说”后本次运行不再打扰）。
+async function checkModels({ show = false } = {}) {
   try {
     const st = await invoke('get_model_status');
-    if (!Array.isArray(st) || st.length === 0) return; // 调用未就绪, 不判定
-    modelChecked = true;
+    if (!Array.isArray(st) || st.length === 0) return null; // 调用未就绪, 不判定
     modelsReady = st.every(m => !m.missing);
-    invoke('diag_log', { msg: `模型自检: ${st.map(m => (m.missing ? '缺' : '有') + m.rel.split('/').pop()).join(', ')} => ${modelsReady ? '齐全不弹窗' : '弹下载面板'}` }).catch(() => {});
     if (modelsReady) {
       modelOverlay.style.display = 'none';
-    } else {
+    } else if (show || modelOverlay.style.display !== 'none') {
       renderModels(st);
-      modelOverlay.style.display = 'flex';
+      if (show) {
+        invoke('diag_log', { msg: `模型自检: ${st.map(m => (m.missing ? '缺' : '有') + m.rel.split('/').pop()).join(', ')} => 弹下载面板` }).catch(() => {});
+        modelOverlay.style.display = 'flex';
+      }
     }
-  } catch (e) { /* 调用失败保持未知, 轮询会重试 */ }
+    return st;
+  } catch (e) { return null; /* 调用失败保持未知 */ }
 }
 
 function fmtGB(b) { return (b / 1073741824).toFixed(2) + 'G'; }
@@ -132,14 +144,16 @@ $('modelDownload').addEventListener('click', async () => {
 });
 $('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
 
-// 启动检查 + 持续轮询 (未确认前不放弃; 面板可见时刷新进度)
-checkModels();
-setInterval(async () => {
-  if (modelChecked && modelsReady && modelOverlay.style.display === 'none') return;
-  await checkModels();
-  if (modelOverlay.style.display !== 'none' && modelChecked) {
-    try { renderModels(await invoke('get_model_status')); } catch (e) { /* 忽略 */ }
+// 启动时只做一次模型存在性检查：齐全则不弹任何窗口；后端暂未就绪时短暂重试。
+(async () => {
+  for (let i = 0; i < 10; i++) {
+    if (await checkModels({ show: true })) return;
+    await new Promise(r => setTimeout(r, 1000));
   }
+})();
+// 面板打开期间刷新下载进度；关闭后不再轮询、不会重弹。
+setInterval(() => {
+  if (modelOverlay.style.display !== 'none') checkModels();
 }, 1200);
 
 // ===== 文件打开 =====
@@ -338,7 +352,7 @@ getCurrentWebview().onDragDropEvent(event => {
 });
 
 // ===== 应用配置: 后端 settings.json (与 playlist.json 同目录), 不依赖 localStorage =====
-let settings = { ask_language: false, source_lang: '', target_lang: '简体中文', inference_mode: 'hybrid' };
+let settings = { ask_language: false, source_lang: '', target_lang: '简体中文', inference_mode: 'hybrid', theme: 'dark' };
 let savedInferenceMode = 'hybrid';
 async function loadSettings() {
   try {
@@ -350,7 +364,7 @@ async function loadSettings() {
     if ([...$('targetSelect').options].some(o => o.value === settings.target_lang)) {
       $('targetSelect').value = settings.target_lang;
     }
-    $('askLangChk').checked = settings.ask_language;
+    settings.ask_language = false; // 旧版“每次询问语言”已移除
   } catch (e) { /* 后端未就绪时用默认值 */ }
 }
 let settingsSaveQueue = Promise.resolve();
@@ -421,51 +435,20 @@ $('targetSelect').addEventListener('change', () => {
   saveSettings();
 });
 
-// ===== 语言选择弹窗: 每次打开视频询问源/目标语言, 不默认自动推断 =====
-let dlgResolve = null;
-function askLanguages(path) {
-  // 上一个弹窗未决时先按取消关闭, 避免叠窗
-  if (dlgResolve) { dlgResolve(null); dlgResolve = null; }
-  $('dlgFile').textContent = path.split(/[\\/]/).pop();
-  // 预选: 顶栏当前值 (顶栏在启动时已从配置文件同步)
-  $('dlgSrc').value = $('langSelect').value;
-  $('dlgTarget').value = $('targetSelect').value;
-  $('dlgRemember').checked = false;
-  $('langOverlay').style.display = 'flex';
-  $('dlgStart').focus();
-  return new Promise(resolve => { dlgResolve = resolve; });
-}
-function closeLangDialog() {
-  $('langOverlay').style.display = 'none';
-  const r = dlgResolve;
-  dlgResolve = null;
-  return r;
-}
-$('dlgStart').addEventListener('click', () => {
-  const remember = $('dlgRemember').checked;
-  const r = closeLangDialog();
-  if (!r) return;
-  const src = $('dlgSrc').value || null;
-  const target = $('dlgTarget').value;
-  // 同步顶栏 (批量导出等沿用) + 写入配置文件
-  $('langSelect').value = $('dlgSrc').value;
-  $('targetSelect').value = target;
-  settings.source_lang = $('dlgSrc').value;
-  settings.target_lang = target;
-  settings.ask_language = !remember;
-  $('askLangChk').checked = !remember;
-  saveSettings();
-  r({ src, target });
+// ===== 播放器皮肤主题: 偏好落 settings.json，localStorage 仅作首帧缓存 =====
+const themePicker = attachThemePicker({
+  root: document,
+  picker: $('themePicker'),
+  button: $('btnTheme'),
+  popover: $('themePopover'),
+  storage: localStorage,
+  onSelect: themeId => {
+    settings.theme = themeId;
+    saveSettings().catch(() => {});
+  },
 });
-$('dlgCancel').addEventListener('click', () => { const r = closeLangDialog(); if (r) r(null); });
-$('langOverlay').addEventListener('keydown', e => {
-  if (e.key === 'Enter') $('dlgStart').click();
-  if (e.key === 'Escape') $('dlgCancel').click();
-});
-// 顶栏镜像开关: 勾选=每次询问, 取消=用默认不再弹
-$('askLangChk').addEventListener('change', () => {
-  settings.ask_language = $('askLangChk').checked;
-  saveSettings();
+settingsReady.then(() => {
+  settings.theme = themePicker.applyTheme(settings.theme);
 });
 
 // ===== 加载视频 (本地路径或 http/https 直链) =====
@@ -475,7 +458,6 @@ async function loadVideo(path) {
   sourceAbort = new AbortController();
   subtitleActive = false;
   streamInfo = null;
-  if (dlgResolve) { const resolve = closeLangDialog(); resolve(null); }
   player.reset();
   player.live = false;
   destroyHls();
@@ -489,7 +471,9 @@ async function loadVideo(path) {
   lastSubKey = '';
   subOrig.textContent = subZh.textContent = '';
   subOrig.style.display = subZh.style.display = 'none';
-  $('btnPlay').textContent = '▶';
+  if ($('btnPlay').dataset) $('btnPlay').dataset.playing = 'false';
+  const bar = $('seekBar');
+  if (bar) { bar.value = 0; bar.style?.setProperty?.('--fill', '0%'); }
   const remote = /^https?:\/\//i.test(path);
   try {
     // 后端也检查会话编号，过期启动/暂停/查询不能影响新视频。
@@ -497,9 +481,8 @@ async function loadVideo(path) {
     if (session !== mediaSession) return;
     const src = remote ? path : await invoke('get_media_url', { path });
     if (session !== mediaSession) return;
-    const choice = settings.ask_language
-      ? await askLanguages(path)
-      : { src: $('langSelect').value || null, target: $('targetSelect').value };
+    // 不再每次弹语言选择：直接使用字幕设置中的语言（默认自动检测 → 简体中文）。
+    const choice = { src: $('langSelect').value || null, target: $('targetSelect').value };
     if (session !== mediaSession) return;
     if (remote) attachRemoteSource(path);
     else video.src = src;
@@ -525,7 +508,7 @@ async function loadVideo(path) {
     if (session !== mediaSession) return;
     statusText.textContent = `⚠ ${e}`;
     if (String(e).includes('找不到')) {
-      modelChecked = false; modelsReady = false; checkModels();
+      checkModels({ show: true }); // 真正需要模型时才提示下载
     }
   }
 }
@@ -561,17 +544,30 @@ async function toggleFullscreen() {
     const enabled = await invoke('toggle_fullscreen');
     document.body.classList.toggle('player-fullscreen', Boolean(enabled));
     $('btnFullscreen').setAttribute('aria-label', enabled ? '退出全屏' : '全屏');
+    if (typeof fullscreenControls !== 'undefined') fullscreenControls.setFullscreen(Boolean(enabled));
   } catch (e) { statusText.textContent = `无法全屏：${e}`; }
 }
 $('btnFullscreen').addEventListener('click', toggleFullscreen);
-video.addEventListener('dblclick', toggleFullscreen);
+// 单击画面暂停/继续；延迟判定以免双击全屏时先暂停再播放。
+let videoClickTimer = null;
+video.addEventListener('click', () => {
+  if (!video.currentSrc && !video.src) return;
+  clearTimeout(videoClickTimer);
+  videoClickTimer = setTimeout(() => { videoClickTimer = null; player.toggle(); }, 220);
+});
+video.addEventListener('dblclick', () => {
+  clearTimeout(videoClickTimer);
+  videoClickTimer = null;
+  toggleFullscreen();
+});
 document.querySelector('.tools-menu').addEventListener('click', e => {
   if (e.target.closest('button')) e.currentTarget.open = false;
 });
 $('splashOpen').addEventListener('click', () => $('btnOpen').click());
+const setSliderFill = (el, pct) => el?.style?.setProperty('--fill', `${Math.max(0, Math.min(100, pct))}%`);
 $('btnPlay').addEventListener('click', () => player.toggle());
-video.addEventListener('play', () => { $('btnPlay').textContent = '⏸'; });
-video.addEventListener('pause', () => { $('btnPlay').textContent = '▶'; });
+video.addEventListener('play', () => { $('btnPlay').dataset.playing = 'true'; });
+video.addEventListener('pause', () => { $('btnPlay').dataset.playing = 'false'; });
 video.addEventListener('ended', () => player.pause());
 $('btnBack').addEventListener('click', () => player.seek(video.currentTime - 10));
 $('btnFwd').addEventListener('click', () => player.seek(video.currentTime + 10));
@@ -584,6 +580,7 @@ seekBar.addEventListener('pointerdown', e => {
   seekBar.setPointerCapture?.(e.pointerId);
 });
 seekBar.addEventListener('input', () => {
+  setSliderFill(seekBar, (Number(seekBar.value) / 1000) * 100);
   const target = sliderTarget();
   if (target !== null) timeLabel.textContent = fmtTime(target) + ' / ' + fmtTime(video.duration);
 });
@@ -599,7 +596,11 @@ window.addEventListener('blur', () => player.endDrag());
 video.addEventListener('timeupdate', () => {
   const range = player.range();
   seekBar.disabled = !range;
-  if (range && !player.dragging) seekBar.value = ((video.currentTime - range[0]) / (range[1] - range[0])) * 1000;
+  if (range && !player.dragging) {
+    const ratio = (video.currentTime - range[0]) / (range[1] - range[0]);
+    seekBar.value = ratio * 1000;
+    setSliderFill(seekBar, ratio * 100);
+  }
   if (!player.dragging) timeLabel.textContent = fmtTime(video.currentTime) + ' / ' + fmtTime(video.duration);
   const now = performance.now();
   if (now - lastPlayheadReport > 500) {
@@ -612,10 +613,15 @@ video.addEventListener('timeupdate', () => {
 // 音量
 $('btnMute').addEventListener('click', () => {
   video.muted = !video.muted;
-  $('btnMute').textContent = video.muted ? '静音' : '声音';
   $('btnMute').setAttribute('aria-pressed', String(video.muted));
+  $('btnMute').title = video.muted ? '取消静音' : '切换静音';
+  setSliderFill($('volBar'), video.muted ? 0 : Number($('volBar').value));
 });
-$('volBar').addEventListener('input', () => { video.volume = $('volBar').value / 100; });
+$('volBar').addEventListener('input', () => {
+  video.volume = $('volBar').value / 100;
+  setSliderFill($('volBar'), Number($('volBar').value));
+});
+setSliderFill($('volBar'), Number($('volBar').value));
 
 // 双语切换
 $('bilingual').addEventListener('change', () => {
@@ -886,11 +892,11 @@ document.addEventListener('keydown', e => {
   else if (e.code === 'KeyF') { e.preventDefault(); toggleFullscreen(); }
   else if (e.code === 'ArrowLeft') player.seek(video.currentTime - 5);
   else if (e.code === 'ArrowRight') player.seek(video.currentTime + 5);
-  else if (e.code === 'ArrowUp') { video.volume = Math.min(1, video.volume + 0.1); $('volBar').value = video.volume * 100; }
-  else if (e.code === 'ArrowDown') { video.volume = Math.max(0, video.volume - 0.1); $('volBar').value = video.volume * 100; }
+  else if (e.code === 'ArrowUp') { video.volume = Math.min(1, video.volume + 0.1); $('volBar').value = video.volume * 100; $('volBar').style?.setProperty('--fill', `${video.volume * 100}%`); }
+  else if (e.code === 'ArrowDown') { video.volume = Math.max(0, video.volume - 0.1); $('volBar').value = video.volume * 100; $('volBar').style?.setProperty('--fill', `${video.volume * 100}%`); }
 });
 
-// ===== 播放列表 (右侧隐藏面板, 后端 JSON 文件持久化) =====
+// ===== 播放列表 (嵌入视频区右侧, 后端 JSON 文件持久化) =====
 const playlistPanel = $('playlistPanel');
 
 function renderPlaylist(l) {
