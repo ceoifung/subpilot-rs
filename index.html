@@ -36,7 +36,7 @@
         <button id="windowClose" class="window-button window-close" title="关闭" aria-label="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg></button>
       </div>
     </header>
-    <div id="subtitleSettingsOverlay" class="batch-overlay" style="display:none">
+    <div id="subtitleSettingsOverlay" class="batch-overlay" style="display:none" hidden>
       <section class="batch-panel subtitle-settings" role="dialog" aria-modal="true" aria-labelledby="subtitleSettingsTitle">
         <div class="batch-head"><span id="subtitleSettingsTitle">字幕设置</span></div>
     <section class="translation-bar" aria-label="字幕与视频来源">
@@ -147,7 +147,7 @@
       <div id="statusProgress" class="status-progress" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
     </div>
 
-    <div id="inferenceOverlay" class="batch-overlay" style="display:none">
+    <div id="inferenceOverlay" class="batch-overlay" style="display:none" hidden>
       <section class="batch-panel inference-panel" role="dialog" aria-modal="true" aria-labelledby="inferenceTitle">
         <div class="batch-head"><span id="inferenceTitle">AI推理设备</span></div>
         <div class="lang-form">
@@ -168,7 +168,7 @@
     </div>
 
     <!-- 模型下载引导 (缺模型时显示) -->
-    <div id="modelOverlay" class="batch-overlay" style="display:none">
+    <div id="modelOverlay" class="batch-overlay" style="display:none" hidden>
       <div class="batch-panel" style="width:540px;height:auto">
         <div class="batch-head">
           <span>准备你的离线字幕引擎</span>
@@ -184,7 +184,7 @@
 
 
     <!-- 批量导出面板 -->
-    <div id="batchOverlay" class="batch-overlay" style="display:none">
+    <div id="batchOverlay" class="batch-overlay" style="display:none" hidden>
       <div class="batch-panel">
         <div class="batch-head">
           <span>批量字幕导出</span>

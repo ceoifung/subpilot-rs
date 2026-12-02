@@ -106,6 +106,35 @@
 - changes: index.html 新增.stage-row包住videoArea与playlistPanel（列表移入playbackShell，位于控制栏之上）；style.css列表改为flex:0 0 300px并排、.open显示（窄屏200px），去掉fixed悬浮/阴影/滑入；main.js视频单击220ms后player.toggle，dblclick取消待定单击并全屏，无视频源时单击无效。
 - tests: player-session新增单击/双击用例；全屏测试切片标记改为“// ===== 播放列表”。
 
+## 2026-12-02 启动弹窗守卫
+- status: done（源码与构建产物验证通过；用户旧 exe 需重新构建）
+- request: 构建桌面端后启动自动弹出批量导出/推理设备/字幕设置三个面板，用户未点任何按钮。
+- finding: 当前源码与 dist 均无自动打开逻辑，headless 首屏截图干净；用户运行的 exe 内嵌前端为旧版本。
+- root-cause: `.batch-overlay{display:flex}` 优先级高于 hidden 属性，四个面板只靠内联 display:none 隐藏，内联样式一旦丢失即全部铺开。
+- changes: index.html 四个 overlay 加 hidden；style.css 加 `[hidden]{display:none!important}`；main.js 新增 setOverlay 统一开关并在启动时关闭所有面板；测试桩补 setOverlay。
+- validation: Node 49/49；npm run build 成功；dist 首屏 headless 无弹窗。
+- next: 用户清理旧 dist 后重新构建 exe 验证。
+
+## 2026-12-02 启动首屏优化（最终：隐藏窗口，初始化后显示）
+- status: awaiting-confirmation（Node 49/49、Vite 构建、cargo check 通过；待用户构建实测）
+- request: 启动后黑窗口持续很久才出界面，要求不要 splash，主窗口初始化完再显示。
+- attempt-1(已回退): 双窗口 splash（main visible:false + splash 窗口）→ 用户实测 splash 一闪、之后仍有空白；WebView2 隐藏窗口不渲染，show 后才合成。
+- attempt-2(已回退): 单窗口内联启动画面 → 用户明确不要 splash，且黑窗口仍在。
+- final: main 窗口 `visible: false`；前端 `settingsReady` 完成后 invoke `app_ready`；Rust 侧置顶→show→取消置顶→set_focus；`setup` 里再 center 一次并加 5 秒兜底。
+- root-cause-2: show 后仍有零点几秒黑屏 = WebView2 的 Chromium 遮挡检测（窗口不可见时暂停渲染），show 后才开始合成。
+- fix-2: `additionalBrowserArgs` 追加 `CalculateNativeWinOcclusion`、`--disable-backgrounding-occluded-windows`、`--disable-renderer-backgrounding`（保留 wry 默认的 msWebOOUI/msPdfOOUI/msSmartScreenProtection），让隐藏窗口继续渲染。
+- fix-3(已回退): 屏幕外预渲染（x:-32000 + 延迟 center）用户明确要求按文章做，已回退。
+- final-2(严格按文章): visible:false + center:true；`app_ready` 原样照抄文章（置顶→show→取消置顶）；前端 settingsReady 后先 invoke `set_window_bg`（把窗口背景同步为主题背景色，消除 show 时默认深色一帧）再 invoke `app_ready`；保留 occlusion 参数让隐藏窗口继续渲染；setup 5 秒兜底。
+- final-3(已回退): 窗口放大动画（55%→100%，10 帧/18ms）用户实测无效果，已移除。`app_ready` 回到文章的置顶→show→取消置顶。
+- ref: 用户提供 https://www.psvmc.cn/article/2026-04-18-tauri-common-window-tips.html ；其 visible:false+show 做法已在用；其"黑屏=控制台子系统"不适用（本项目已是 GUI 子系统）。
+
+- perf: hls.js 按需 import，主包 648KB→53.8KB(gzip 17KB)；preload_models 延后 400ms；窗口背景 #0d0f14。
+- limit: WebView2 初始化期无任何 Web 层方案可覆盖（浏览器进程尚未启动，Tauri 无原生绘制入口）；官方 splashscreen lab 的 splash 窗口本身也是 WebView，同样要等初始化。
+- next: 用户构建实测"点图标→窗口出现"的时长与 show 后是否还有空白帧；若 show 后仍空白，考虑 show 前多等一帧或评估 Win32 原生 splash。
+
+
+
+
 ## 2026-11-30 现代多皮肤 UI 重塑与全屏控制栏自动隐藏
 - status: awaiting-confirmation（Node 49/49 与 Vite 构建通过；待用户确认现代化皮肤与播放条视觉效果）
 - changes: 按 frontend-design 规范重塑现代播放器 UI：净面曜黑/瓷白基底 + 毛玻璃面板 + 细微高光边框 + 空状态主题氛围光晕（视频播放恒为纯黑底）；8 套现代皮肤（极夜曜黑/深海星蓝/极光森屿/落日流金/霓虹暮紫/云端纯白/暖阳米白/落樱微醺，兼容 dark/light）；皮肤选择器改为 4 列双色球形色卡浮层；底部播放条升级为矢量 SVG 图标、胶囊式字幕同步微调与主题色渐进填充进度/音量轨道；全屏 2.5s 静止自动隐藏底部控制栏。

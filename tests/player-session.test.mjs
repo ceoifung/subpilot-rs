@@ -61,7 +61,7 @@ test('原生HLS重定向主清单按最终URL解析，ENDLIST点播和直播分�
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(source.slice(source.indexOf('async function inspectNativeHls'), source.indexOf('function attachRemoteSource')), ctx);
+  vm.runInContext(source.slice(source.indexOf('async function inspectNativeHls'), source.indexOf('async function attachRemoteSource')), ctx);
   await ctx.inspectNativeHls('https://origin.example/start', 1, { aborted: false });
   assert.equal(urls[1], 'https://cdn.example/media/vod/index.m3u8');
   assert.equal(reports[0].seekable, true); assert.equal(reports[0].duration, 12);

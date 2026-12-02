@@ -8,14 +8,14 @@
 - responsibility: 文件打开/拖放、播放控制、双语字幕、同步偏移、多皮肤主题和各面板交互。
 - data: HTML video、播放时间、字幕条目、Tauri invoke 参数和状态轮询。
 - depends: 后端命令、媒体服务器、字幕引擎。
-- notes: UI默认深夜墨黑皮肤，顶栏themePicker弹出8套深/浅播放器皮肤（themes.mjs定义，:root[data-theme=*]全变量驱动，settings.theme持久化，localStorage仅首帧缓存，播放画面恒黑）；黑色视频区为主、无边框菜单栏窗口控制（window-chrome）、字幕设置次级弹窗、播放列表嵌入stage-row视频右侧（不覆盖顶栏/进度条）、单击画面暂停（延迟220ms避让双击全屏）、底部播放进度与原生窗口全屏，空状态“闻弦歌·知雅意”；PlayerController管seek/媒体帧；main.js管会话/HLS/IPC；ModelLoadingIndicator复用底栏优先显示加载阶段，ready后交还处理进度；缓冲为角落提示。
+- notes: UI默认深夜墨黑皮肤，顶栏themePicker弹出8套深/浅播放器皮肤（themes.mjs定义，:root[data-theme=*]全变量驱动，settings.theme持久化，localStorage仅首帧缓存，播放画面恒黑）；黑色视频区为主、无边框菜单栏窗口控制（window-chrome）、字幕设置次级弹窗、播放列表嵌入stage-row视频右侧（不覆盖顶栏/进度条）、单击画面暂停（延迟220ms避让双击全屏）、底部播放进度与原生窗口全屏，空状态“闻弦歌·知雅意”；PlayerController管seek/媒体帧；main.js管会话/HLS/IPC，hls.js按需import(主包约54KB)；ModelLoadingIndicator复用底栏优先显示加载阶段，ready后交还处理进度；缓冲为角落提示；四个浮层由setOverlay统一开关并带hidden启动守卫。
 
 ## module: 应用入口与命令层
 - entry: `src-tauri/src/main.rs`（`main`、`invoke_handler`、`AppState`）
 - responsibility: 注册 Tauri 命令、组织共享状态、连接播放器与后台模块。
 - data: 播放器请求、EngineStatus、模型/下载状态、批量任务、播放列表。
 - depends: subtitle、models、media_server、paths；Tauri v2 与 dialog 插件。
-- notes: main 是Rust入口；player_session隔离播放IPC；settings含inference_mode（缺字段默认hybrid）与theme（缺字段dark），启动先读设置再建模型缓存，get_inference_status返回本次配置。
+- notes: main 是Rust入口；player_session隔离播放IPC；settings含inference_mode（缺字段默认hybrid）与theme（缺字段dark），启动先读设置再建模型缓存，get_inference_status返回本次配置；main窗口visible:false，splash占位窗口(public/splash.html)先显示，前端首帧后app_ready切主窗口，setup内8秒兜底强制显示。
 
 ## module: 字幕调度、缓存与共享模型
 - entry: `src-tauri/src/subtitle.rs`（`SubtitleEngine`、`SubtitleStore`、`ModelCache`）

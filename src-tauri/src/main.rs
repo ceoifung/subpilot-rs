@@ -14,7 +14,7 @@ mod whisper_engine;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::State;
+use tauri::{Manager, State};
 
 /// 全局状态: 字幕引擎 + 共享模型缓存 + 批量任务 + 媒体服务器 + 模型下载 + 应用配置
 pub struct AppState {
@@ -201,6 +201,21 @@ fn main() {
             download,
             settings: Mutex::new(settings),
         })
+        .setup(|app| {
+            // 主窗口以 visible:false 创建；前端首屏初始化完成后调用 app_ready 显示。
+            // 这里只做兜底：脚本异常时 5 秒后强制显示，避免进程在跑却看不到窗口。
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(5));
+                if let Some(main) = handle.get_webview_window("main") {
+                    if !main.is_visible().unwrap_or(true) {
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                    }
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             start_subtitle_engine,
             stop_subtitle_engine,
@@ -217,6 +232,8 @@ fn main() {
             write_text_file,
             set_processing_paused,
             preload_models,
+            app_ready,
+            set_window_bg,
             export_srt,
             batch_export,
             get_batch_status,
@@ -305,6 +322,37 @@ fn set_processing_paused(p: bool, session_id: u64, state: State<AppState>) {
     if let Ok(engine) = state.engine.lock() {
         if session_id == state.player_session.load(Ordering::SeqCst) { engine.set_paused(p); }
     }
+}
+
+/// 同步窗口背景色到当前主题，避免 show 时先露出一帧默认深色再被页面覆盖。
+#[tauri::command]
+fn set_window_bg(color: String, app: tauri::AppHandle) -> Result<(), String> {
+    fn parse(s: &str) -> Option<(u8, u8, u8)> {
+        let inner = s.trim().strip_prefix("rgb")?;
+        let inner = inner.trim_start_matches('a');
+        let inner = inner.trim_start_matches('(').trim_end_matches(')');
+        let mut parts = inner.split(',').map(|p| p.trim().parse::<u8>().ok());
+        Some((parts.next()??, parts.next()??, parts.next()??))
+    }
+    let (r, g, b) = parse(&color).ok_or_else(|| format!("无法解析颜色: {color}"))?;
+    if let Some(window) = app.get_webview_window("main") {
+        window
+            .set_background_color(Some(tauri::webview::Color(r, g, b, 255)))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 首屏初始化完成: 显示主窗口。
+/// 严格按官方推荐：visible:false 创建 → 置顶 → show → 取消置顶，保证窗口首次出现即在前台。
+#[tauri::command]
+fn app_ready(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.set_always_on_top(true).map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        window.set_always_on_top(false).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// 后台预载两个模型 (软件启动时调用, 打开视频时零等待)

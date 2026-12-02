@@ -15,7 +15,12 @@ function setup(invoke) {
     });
     return elements.get(id);
   };
-  const context = vm.createContext({ $, invoke, console: { warn() {} } });
+  const setOverlay = (target, open) => {
+    const el = typeof target === 'string' ? $(target) : target;
+    el.hidden = !open;
+    el.style.display = open ? 'flex' : 'none';
+  };
+  const context = vm.createContext({ $, invoke, console: { warn() {} }, setOverlay });
   vm.runInContext(block + '\nglobalThis.api = { ready: settingsReady, saveSettings, get settings() { return settings; } };', context);
   return { api: context.api, $ };
 }

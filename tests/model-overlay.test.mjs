@@ -14,6 +14,11 @@ function setup(status) {
     $: () => overlay,
     renderModels: st => rendered.push(st),
     invoke: async command => (command === 'get_model_status' ? status() : undefined),
+    setOverlay: (target, open) => {
+      const el = typeof target === 'string' ? overlay : target;
+      el.hidden = !open;
+      el.style.display = open ? 'flex' : 'none';
+    },
   });
   vm.runInContext(snippet + '\nthis.checkModels = checkModels;', ctx);
   return { ctx, overlay, rendered };

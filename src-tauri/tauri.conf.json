@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "SubPilot — 双语字幕播放器",
         "width": 1280,
         "height": 800,
@@ -19,8 +20,10 @@
         "minHeight": 640,
         "center": true,
         "decorations": false,
-        "backgroundColor": "#000000",
-        "theme": "Dark"
+        "backgroundColor": "#0d0f14",
+        "theme": "Dark",
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
       }
     ],
     "security": {

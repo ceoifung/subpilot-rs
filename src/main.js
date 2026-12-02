@@ -4,7 +4,6 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { attachWindowChrome } from './window-chrome.mjs';
-import Hls from 'hls.js';
 import { PlayerController } from './player-controller.mjs';
 import { ModelLoadingIndicator } from './model-loading.mjs';
 import { attachThemePicker } from './themes.mjs';
@@ -28,6 +27,19 @@ const fullscreenControls = attachFullscreenControls({
   video,
 });
 attachWindowChrome({ root: document, host: window, nativeWindow: getCurrentWindow(), onError: error => { statusText.textContent = `窗口操作失败：${error}`; } });
+
+// ===== 面板开关 =====
+// 所有浮层只允许由用户操作打开：hidden 与内联 display 同步，避免初始状态或样式覆盖导致自动弹出。
+function setOverlay(target, open) {
+  const el = typeof target === 'string' ? $(target) : target;
+  if (!el) return;
+  el.hidden = !open;
+  el.style.display = open ? 'flex' : 'none';
+}
+// 启动守卫：脚本接管前先把所有面板关掉，模型缺失检查之后再按需打开。
+for (const id of ['subtitleSettingsOverlay', 'inferenceOverlay', 'batchOverlay', 'modelOverlay']) {
+  setOverlay(id, false);
+}
 
 // ===== 状态 =====
 let subDelay = 0;        // 字幕同步偏移(秒, 正=延后)
@@ -66,8 +78,8 @@ function reportStreamInfo(info) {
   if (subtitleActive) playerInvoke('set_stream_info', info).catch(() => {});
 }
 
-// ===== 启动: 预载模型, 打开视频零等待 =====
-invoke('preload_models').catch(() => {});
+// ===== 启动: 首帧后再预载模型, 避免模型加载和首屏抢磁盘/GPU =====
+setTimeout(() => { invoke('preload_models').catch(() => {}); }, 400);
 
 // ===== 模型下载引导 (缺模型时弹出, 对齐 Python 版) =====
 const modelOverlay = $('modelOverlay');
@@ -81,12 +93,12 @@ async function checkModels({ show = false } = {}) {
     if (!Array.isArray(st) || st.length === 0) return null; // 调用未就绪, 不判定
     modelsReady = st.every(m => !m.missing);
     if (modelsReady) {
-      modelOverlay.style.display = 'none';
+      setOverlay(modelOverlay, false);
     } else if (show || modelOverlay.style.display !== 'none') {
       renderModels(st);
       if (show) {
         invoke('diag_log', { msg: `模型自检: ${st.map(m => (m.missing ? '缺' : '有') + m.rel.split('/').pop()).join(', ')} => 弹下载面板` }).catch(() => {});
-        modelOverlay.style.display = 'flex';
+        setOverlay(modelOverlay, true);
       }
     }
     return st;
@@ -142,7 +154,7 @@ $('modelDownload').addEventListener('click', async () => {
   await checkModels();
   btn.disabled = false;
 });
-$('modelClose').addEventListener('click', () => { modelOverlay.style.display = 'none'; });
+$('modelClose').addEventListener('click', () => { setOverlay(modelOverlay, false); });
 
 // 启动时只做一次模型存在性检查：齐全则不弹任何窗口；后端暂未就绪时短暂重试。
 (async () => {
@@ -165,6 +177,12 @@ $('btnOpen').addEventListener('click', async () => {
 });
 
 // ===== 在线视频地址: 回车直接播放 (m3u8 用 hls.js 走 MSE, 不依赖 GStreamer HLS) =====
+// hls.js 体积较大且只在网络 HLS 时需要，改为按需加载，缩短首屏脚本解析时间。
+let Hls = null;
+async function loadHls() {
+  if (!Hls) Hls = (await import('hls.js')).default;
+  return Hls;
+}
 let sourceAbort = null;
 let hlsPlayer = null;
 let hlsRetryTimer = null;
@@ -193,13 +211,17 @@ async function inspectNativeHls(url, session, signal, depth = 0) {
     .reduce((sum, line) => sum + (Number.parseFloat(line.slice(8)) || 0), 0);
   reportStreamInfo({ seekable: ended && duration > 0, duration: ended ? duration : 0 });
 }
-function attachRemoteSource(url) {
+async function attachRemoteSource(url) {
   destroyHls();
   const isHls = /\.m3u8(\?|$)/i.test(url) || /format=m3u8/i.test(url);
   if (!isHls) {
     video.src = url; // 直链 (mp4/webm...) 交给原生播放
     return;
   }
+  // 按需加载 hls.js；加载期间可能已经切换到别的视频。
+  const abort = sourceAbort;
+  const Hls = await loadHls();
+  if (abort !== sourceAbort) return;
   if (!Hls.isSupported() && video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = url;
     const session = mediaSession;
@@ -409,12 +431,12 @@ $('btnInference').addEventListener('click', async () => {
   await settingsReady;
   $('inferenceMode').value = settings.inference_mode;
   $('inferenceMode').disabled = modeSavesPending > 0;
-  $('inferenceOverlay').style.display = 'flex';
+  setOverlay('inferenceOverlay', true);
   refreshInferenceStatus();
 });
-$('inferenceClose').addEventListener('click', () => { $('inferenceOverlay').style.display = 'none'; });
+$('inferenceClose').addEventListener('click', () => { setOverlay('inferenceOverlay', false); });
 $('inferenceOverlay').addEventListener('keydown', e => {
-  if (e.key === 'Escape') $('inferenceOverlay').style.display = 'none';
+  if (e.key === 'Escape') setOverlay('inferenceOverlay', false);
 });
 $('inferenceMode').addEventListener('change', async () => {
   settings.inference_mode = $('inferenceMode').value;
@@ -484,7 +506,7 @@ async function loadVideo(path) {
     // 不再每次弹语言选择：直接使用字幕设置中的语言（默认自动检测 → 简体中文）。
     const choice = { src: $('langSelect').value || null, target: $('targetSelect').value };
     if (session !== mediaSession) return;
-    if (remote) attachRemoteSource(path);
+    if (remote) await attachRemoteSource(path);
     else video.src = src;
     $('videoArea').classList.add('has-video');
     player.play();
@@ -533,8 +555,8 @@ video.addEventListener('error', () => {
 });
 
 // ===== 播放控制 =====
-$('btnSubtitle').addEventListener('click', () => { $('subtitleSettingsOverlay').style.display = 'flex'; });
-$('subtitleSettingsClose').addEventListener('click', () => { $('subtitleSettingsOverlay').style.display = 'none'; $('btnSubtitle').focus(); });
+$('btnSubtitle').addEventListener('click', () => { setOverlay('subtitleSettingsOverlay', true); });
+$('subtitleSettingsClose').addEventListener('click', () => { setOverlay('subtitleSettingsOverlay', false); $('btnSubtitle').focus(); });
 $('subtitleSettingsOverlay').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.stopPropagation(); $('subtitleSettingsClose').click(); }
 });
@@ -664,11 +686,11 @@ const batchOverlay = $('batchOverlay');
 $('btnBatch').addEventListener('click', async () => {
   $('batchTarget').textContent = `译成: ${$('targetSelect').value}`;
   renderBatchList();
-  batchOverlay.style.display = 'flex';
+  setOverlay(batchOverlay, true);
   refreshBatchButtons();
 });
 
-$('batchClose').addEventListener('click', () => { batchOverlay.style.display = 'none'; });
+$('batchClose').addEventListener('click', () => { setOverlay(batchOverlay, false); });
 
 $('batchAdd').addEventListener('click', async () => {
   const files = await open({
@@ -962,6 +984,18 @@ window.__sp = {
       { rel: 'whisper-turbo/ggml-model.bin', display: '识别模型 Whisper large-v3-turbo (1.5G)', missing: true, downloading: false, done_bytes: 0, total_bytes: 1624555275, error: '' },
       { rel: 'qwen3-4b-q4km.gguf', display: '翻译模型 Qwen3-4B (2.3G)', missing: true, downloading: false, done_bytes: 107374182, total_bytes: 2497280736, error: '' },
     ]);
-    modelOverlay.style.display = 'flex';
+    setOverlay(modelOverlay, true);
   },
 };
+
+// ===== 首屏初始化完成: 显示主窗口 =====
+// 按官方推荐顺序：先加载配置、应用主题，再把窗口背景同步成主题色，最后显示窗口。
+// 窗口以 visible:false 创建，因此整个加载过程用户看不到。
+settingsReady.then(() => {
+  const bg = getComputedStyle(document.body).backgroundColor;
+  invoke('set_window_bg', { color: bg })
+    .catch(() => {})
+    .finally(() => { invoke('app_ready').catch(() => {}); });
+});
+
+

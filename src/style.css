@@ -487,6 +487,11 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
 .model-load-error .status-progress::after { background: #dc5b3c; }
 
 /* ===== 弹窗与面板 ===== */
+/* 面板只能由用户操作打开：hidden 属性优先于 flex 布局，避免初始状态或内联样式缺失时自动弹出。 */
+.batch-overlay[hidden],
+.batch-overlay[aria-hidden="true"] {
+  display: none !important;
+}
 .batch-overlay {
   position: fixed;
   inset: 0;
