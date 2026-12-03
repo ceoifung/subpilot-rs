@@ -27,7 +27,7 @@ const server = await createServer({
         if (req.url?.split('?')[0] !== '/player-repro') return next();
         try {
           const html = (await fs.readFile(new URL('../../index.html', import.meta.url), 'utf8'))
-            .replace('<head>', '<head><script src="/tests/browser/tauri-stub.js"></script>')
+            .replace('<head>', '<head><script src="/tests/browser/tauri-stub.js"></script><script src="/tests/browser/pl-probe.js"></script>')
             .replace('</body>', '<script type="module" src="/tests/browser/diagnostics.js"></script></body>');
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.end(await vite.transformIndexHtml('/player-repro', html));

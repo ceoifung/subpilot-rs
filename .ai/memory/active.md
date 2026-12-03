@@ -1,6 +1,16 @@
 # Active Context（当前工作焦点）
 
-- last-updated: 2026-10-15（Asia/Shanghai）
+- last-updated: 2026-12-03 11:58（Asia/Shanghai）
+- current: 纯 Vue 收口已稳定；新增模型下载弹窗结构化改造 + 「更多 → 模型管理」面板，展示当前模型、角色、运行设备、模型目录，并为将来换模型保留 action/entry 占位。
+- status: implemented-and-verified（Node 81/81、typecheck、build、cargo check、CDP 冒烟零错误；截图确认两个面板无截断/重叠）；**桌面端真实播放与打开模型目录未验收**，用户需 `npm run dev:gpu` 实测。
+- next: 用户实测桌面端播放/拖动/全屏/字幕，以及模型管理面板的「打开目录」；确认后再决定是否提交。
+- architecture: 组件持有 DOM → 只发意图 → `install*Actions()` 注册实现 → 运行时逻辑在 composables（usePlayerSession/useRemoteSource/usePlayerControls/useStatusPoll/useModelDownload/useBatchSession/usePlaylistSession/useTopbarSession）→ Tauri 只在 `platform/`（tauri.ts / window.ts）。
+- entry: `index.html` 指向 `/src/main.ts`；`main.ts` 只做启动编排；`.app-root` 用 `:class` 绑定 fullscreenChrome；首帧主题样式改为普通脚本同步注入，避开 Vite 6 `html-inline-proxy` 构建错误。
+- tests: 旧切片用例已改为直接 import composable；新增 `tests/status-poll.test.mjs`、`tests/model-manager.test.mjs` 与浏览器冒烟三件套（vue-smoke-server/cdp/interact）+ `shoot-model-panels.mjs`。
+- journal: `2026-12-03-pure-vue-migration.md`、`2026-12-03-theme-name-clipping-and-platform-layer.md`（本次模型面板改动记录见 `.workbuddy-ai/memory/2026-12-03.md`）。
+- css-fix: 皮肤名截断根因是 `.topbar button` 后代选择器打进弹层（字号/内边距被顶掉，可用宽度 38.5px < 48px）；已改 `.topbar > button`，弹层宽 300px、卡片 12px。回归 `tests/theme-picker-layout.test.mjs`。
+- context: 改动均在 main 工作区**未提交**；`.ai/` 与 `tests/video1.mp4` 亦有既有未提交改动。
+
 - browser-current: 用户授权打开网页真实播放/拖拽；已新增浏览器复现页复用实际main.js/Hls/控制器/CSS，Edge原始流三次拖拽和旧遮罩同帧对照完成。
 - browser-status: browser-tested-in-Edge；原始流各一次seek/seeked，采样帧递增；慢速对照直接确认旧遮罩整幅压暗。未完整复现原始流“两次闪”，未验收WSLWebKit。
 - browser-repro: http://127.0.0.1:5173/player-repro；测试服务由node tests/browser/repro-server.mjs运行（本次exec会话29673），保留页面且视频已暂停；Tauri/AI为空后端，不占17430。
@@ -138,3 +148,143 @@
 ## 2026-11-30 现代多皮肤 UI 重塑与全屏控制栏自动隐藏
 - status: awaiting-confirmation（Node 49/49 与 Vite 构建通过；待用户确认现代化皮肤与播放条视觉效果）
 - changes: 按 frontend-design 规范重塑现代播放器 UI：净面曜黑/瓷白基底 + 毛玻璃面板 + 细微高光边框 + 空状态主题氛围光晕（视频播放恒为纯黑底）；8 套现代皮肤（极夜曜黑/深海星蓝/极光森屿/落日流金/霓虹暮紫/云端纯白/暖阳米白/落樱微醺，兼容 dark/light）；皮肤选择器改为 4 列双色球形色卡浮层；底部播放条升级为矢量 SVG 图标、胶囊式字幕同步微调与主题色渐进填充进度/音量轨道；全屏 2.5s 静止自动隐藏底部控制栏。
+
+## 2026-12-02 国际化与前端工程化方案讨论
+- status: proposed（本轮仅审阅与方案建议，尚未实施或确认选型）
+- request: 推荐国际化方案，并评估纯 JS 前端是否引入框架收拢职责。
+- context: 当前 main 分支工作区干净；定向审阅 index.html、src/main.js、既有播放器/UI模块、Rust settings及状态文本、player-session测试。
+- findings: main.js约千行，混合播放会话/HLS/设置/下载/批量/列表；已有独立PlayerController等模块；UI文本同时来自HTML、JS与Rust；前端按“找不到”中文判断模型缺失；target_lang目前直接保存提示词语言名称，需与界面locale解耦。
+- proposal: Vue 3 + TypeScript + Vue I18n；先明确服务边界、语言契约及结构化错误，再从设置面板迁移，最后迁播放器界面；保留现有播放会话/seek/HLS逻辑、主题及启动时序。暂不引入路由/大型UI库。
+- next: 用户评估方案；得到实施要求后再建立实施计划与验证基线。历史awaiting-confirmation事项保持原状态。
+
+## 2026-12-02 Vue + i18n 第一阶段迁移
+- status: done（Node 53/53、Vite build、tsc typecheck 通过；GUI 与 Rust 单测待环境验证）
+- request: 按用户给定方案，先建 i18n 骨架并迁移设置面板，保持播放核心不变。
+- changes: vite.config.js 接 @vitejs/plugin-vue；新增 tsconfig/vite-env；src/i18n（zh-CN/en-US、t()、静态 DOM data-i18n*）；src/composables/useSettings.ts 统一设置/保存队列/设备状态/ui_locale；字幕设置与推理设备面板改 Vue SFC + Teleport；main.js 仅保留浮层开关并从共享 store 读写语言；Rust AppSettings 增 ui_locale（默认 system）。
+- validation: Node 53/53（新增 7 项，旧 inference 测试改为直接测 store）；npm run build 成功；npm run typecheck 成功；cargo test 因 libclang 缺失与沙箱策略未跑完，非代码失败。
+- open: 桌面构建后确认中英切换观感与面板布局；后续阶段再迁顶栏/列表/控制栏并把 Rust 文案改错误码。
+
+## 2026-12-02 Vue 接入取证与顶栏迁移
+- status: done（Node 53/53、Vite build、typecheck、headless DOM 均通过）
+- request: 用户反馈运行程序仍像旧版，要求确认是否真正切到 Vue 并继续迁移。
+- finding: 源码与 dist 已真实挂载 Vue；用户运行的是 11:44 的旧 release exe，内嵌旧前端 CSS hash，非代码未切换。
+- changes: 顶栏改为 src/components/TopBar.vue，经 Teleport 挂到 #topbarMount；main.js 所有顶栏事件移到 vueReady.then；新增 useTopbar.ts 管理媒体标题；测试切片终点改为 $('splashOpen').addEventListener。
+- next-for-user: npm run build:gpu 或 npm run build:cpu 重新打包，完全退出旧进程后启动新 exe；后续可迁播放列表/控制栏与 Rust 错误码。
+
+## 2026-12-02 顶栏交互全面 Vue 化
+- status: done（Node 53/53、build、typecheck、headless 点击验证通过）
+- request: 用户反馈更多/皮肤点击无反应，要求全面转 Vue。
+- root-cause: 上一版顶栏由 Vue 渲染，事件仍由 main.js 外部绑定，attachThemePicker 也直接写 DOM；DOM 所有权分裂导致点击不稳定。
+- changes: 新增 useOverlays / useTopbarActions / useTheme / useWindowChrome；TopBar.vue 全权处理 @click/@keydown/v-for 主题卡片；main.js 改用 registerTopbarActions 注册业务回调，移除 attachThemePicker/attachWindowChrome 与外挂事件。
+- validation: 带 Tauri 桩的 headless 点击验证皮肤展开、主题应用 forest、更多菜单展开；Node 53/53、Vite build、typecheck 通过。
+- next: 用户重新 build:gpu/cpu 并启动新 exe；后续迁播放列表/控制栏/状态栏与 Rust 错误码。
+
+## 2026-12-02 前端全量 Vue 化（彻底迁移）
+- status: done（Node 53/53、Vite build、tsc typecheck 通过；GUI 实测待用户确认）
+- request: 用户反馈“改造成 vue+ts 不彻底”，要求继续。
+- finding: 第一阶段只迁了顶栏和两个设置弹窗；播放器主体/控制栏/播放列表/状态栏/批量/下载面板仍是 index.html 静态 DOM + main.js 直接读写，DOM 所有权分裂。
+- changes:
+  - index.html 精简为 `#app` + 首帧主题脚本；mount.ts 挂载 App.vue 渲染全界面（含四个浮层）。
+  - 新增 composables：usePlayerView / usePlaylist / useBatch / useModels / useStatus（含 statusAdapters，兼容 ModelLoadingIndicator 的 DOM 形写入）。
+  - 新增组件：PlayerStage.vue、PlaybackControls.vue、PlaylistPanel.vue、StatusBar.vue、dialogs/BatchPanel.vue、dialogs/ModelDownloadPanel.vue；移除废弃 SettingsHost.vue。
+  - main.js 退化为编排层：只保留播放会话/HLS/IPC/轮询；通过 registerPlayerViewActions / registerPlaylistActions / registerBatchActions / registerModelActions 注册实现，不再直接写已迁 DOM；快捷键改走 actions。
+  - 测试适配新 store 契约，新增 player.playlistEmpty 文案。
+- validation: Node 53/53；npm run build 成功（主包约 210KB/gzip 73KB，hls 分包按需）；npm run typecheck 通过。
+- next: 用户 build:gpu/cpu 重新打包并彻底退出旧 exe 后验证全界面；后续可把 Rust 状态文案改为错误码，进一步收敛 i18n。
+
+## 2026-12-02 全量 Vue 化回归修复：main.js 漏导入 attachFullscreenControls
+- status: done（浏览器实测复现并修复；Node 55/55、build、typecheck 通过）
+- report: 用户用 npm run dev:gpu 实测，界面渲染正常但大量按钮/IPC 功能失效。
+- root-cause: 全量 Vue 化重写 main.js 时漏掉 `import { attachFullscreenControls } from './fullscreen-controls.mjs'`；模块顶层第 33 行调用时报 ReferenceError，整个 main.js 中止，导致所有 registerXxxActions 与轮询未注册。Vue DOM 由独立模块挂载，所以界面看起来正常——这正是"有界面无功能"的原因。
+- diagnosis: headless Edge + Tauri 桩 + 临时 window.onerror 探针，抓到 `Uncaught ReferenceError: attachFullscreenControls is not defined @ main.js:33`；修复后探针无错误、`window.__sp` 存在、点击 btnSyncEarly 使同步文案由 +0.0s 变 -0.2s（意图链路打通）。
+- changes: 补回 import；新增 tests/main-imports.test.mjs 静态校验 main.js 关键外部符号全部导入且五类意图全部注册，防止同类回归。临时探针已删除，repro-server 已还原。
+- validation: Node 55/55、Vite build、typecheck 通过；headless dump-dom 确认全部 UI 区块渲染。
+- lesson: 模块顶层执行的编排文件，漏 import 不会触发构建/类型检查失败（JS 文件 checkJs=false），必须靠浏览器运行时探针或静态导入校验兜底。
+
+## 2026-12-02 顶栏界面语言切换按钮
+- status: done（Node 55/55、build、typecheck、headless 实测通过）
+- request: 用户询问是否 Vue 标准写法，并指出缺少软件语言切换按钮（此前只在字幕设置弹窗里有 uiLocaleSelect 下拉）。
+- changes: 新增 useLocalePicker.ts（open 状态、system/zh-CN/en-US 选项、activeLocaleLabel、selectLocale）；TopBar.vue 加 #localePicker 按钮与 popover，与主题选择器互斥，支持点击外部/Escape 关闭；i18n 新增 topbar.language/languageTitle/localeMenuAriaLabel；style.css 新增 .locale-* 样式。
+- validation: headless 实测：按钮存在 → 点击展开 → 选 English 后 html lang=en-US 且“打开文件”变“Open File”，无运行时错误。临时探针与 repro-server 改动已还原。
+
+## 2026-12-02 播放列表改为播放器右侧悬浮箭头
+- status: done（Node 59/59、build、typecheck、headless 实测通过）
+- request: 用户希望去掉顶栏「列表」按钮，改为播放器右侧边中心的箭头，点击展开/收起，像主流播放器。
+- changes:
+  - 新增 src/components/PlaylistToggle.vue：悬浮箭头（视频区右缘垂直居中），aria-expanded 驱动 180° 旋转，有记录时显示数量角标，无视频时隐藏。
+  - PlayerStage.vue 内嵌该组件，使箭头锚定视频区右缘；展开时视频区自然收缩、面板推入。
+  - TopBar.vue 移除 btnPlaylist 按钮；usePlaylist.ts 新增统一入口 togglePlaylistPanel()，状态翻转收敛为唯一实现。
+  - main.js 两处 toggle 改为调用 togglePlaylistPanel()，注册的 toggle 只负责拉取最新记录，不再各自取反。
+  - i18n 新增 player.playlistExpand / playlistCollapse；style.css 新增 .playlist-toggle 系列样式。
+  - 新增 tests/playlist-toggle.test.mjs 防回归（顶栏按钮已移除、箭头绑统一入口、状态翻转仅一处、CSS 旋转/隐藏规则存在）。
+- validation: headless 探针确认顶栏 btnPlaylist 不存在；无视频时箭头 display:none；有视频时 opacity .55 可见；点击 aria-expanded true→面板 flex→标题「收起播放列表」；再次点击恢复；旋转终态 matrix(-1,0,0,-1,0,0)。临时探针已删除，repro-server 已还原。
+
+## 2026-12-02 播放列表箭头：显示条件与皮肤联动修正
+- status: done（Node 60/60、build、typecheck、headless 实测通过）
+- request: 用户反馈箭头只在播放视频时可见（有历史但未播放时应可打开列表）；且箭头样式需要跟随皮肤主题变化。
+- changes:
+  - PlaylistToggle.vue 显示条件由 `!playerView.hasVideo` 改为 `count > 0 || playlistState.open`：只要有播放记录就显示，与当前是否在播放解耦；移除 is-idle 逻辑。
+  - 新增 plated prop：PlayerStage 在 !hasVideo 时传 true，箭头铺实色底，避免浮在空状态/亮背景上看不见；有视频时保持半透明玻璃底。
+  - 空列表角标 `.is-empty` 隐藏，不再显示「0」。
+  - style.css 箭头配色全面走主题变量：描边 --accent-soft、悬停/展开 --accent、底 --bg-panel、光晕 --accent-soft/accent-glow；宽度 26→30px 的展开反馈；浅色三皮肤（light/paper/sakura）单独做实色底与贴合色相投影。
+  - main.js 增加 __sp.setPlaylistItems 调试钩子（供自动化验证无视频但有历史）。
+  - tests/playlist-toggle.test.mjs 断言改为新契约，新增「颜色跟随主题」检查。
+- validation: headless 实测：无记录隐藏 / 有 2 条记录无视频仍可见（角标 2、has-plate）；8 套皮肤描边与光晕随 --accent 变化（midnight #38bdf8、forest #34d399、amber #f59e0b、violet #a78bfa、light #4f46e5、paper #c26d2d、sakura #e14b7b）；展开态颜色 rgb(110,158,255)、宽度 30px、chevron matrix(-1,0,0,-1,0,0)。
+
+## 2026-12-02 顶栏语言菜单弹层
+- status: done（用户确认“语言菜单已经好了”）
+- request: 用户澄清问题是顶部菜单栏里的语言弹窗点击后布局错乱。
+- root-cause: `.locale-popover` 缺少定位与隐藏态样式，展开后进入顶栏正常布局并撑乱菜单。
+- changes: 在 `src/style.css` 为语言按钮/弹层/选项补齐定位、尺寸、隐藏与选中态样式；`tests/i18n.test.mjs` 增加弹层布局回归检查。
+- validation: 语言菜单打开时脱离顶栏流、正确位于按钮下方；顶栏高度保持46px；关闭后恢复hidden/display:none。聚焦 Node 测试9/9通过，Vite build通过。
+- confirmed: 2026-12-02，用户在本会话确认语言菜单已正常。
+
+## 2026-12-02 播放列表箭头浮层定位
+- status: done（用户确认“true”，按钮浮层效果符合预期）
+- request: 用户要求展开播放列表按钮悬浮于播放器右侧边缘，不能占据播放器宽高。
+- changes: `.playlist-toggle` 改为 `.stage-row` 内绝对定位覆盖视频右缘；展开时依据面板宽度对齐，窄屏同步使用200px面板宽。
+- files: `src/App.vue`、`src/style.css`、`tests/playlist-toggle.test.mjs`、`.ai/index/code-map.md`。
+- validation: Node全套62/62、Vite build、typecheck通过。浏览器实测1024px收起时视频宽1024px（显示按钮前后不变）；展开后视频宽724px、面板300px，按钮右缘与视频右缘一致；600px窄屏面板200px，按钮仍贴合视频右缘。
+- confirmed: 2026-12-02，用户确认侧边按钮浮层效果符合预期。
+
+## 2026-12-02 “更多”弹窗与窗口操作优化
+- status: done（用户确认“true”，弹窗透明度和窗口拖动正常）
+- request: 用户要求优化“更多”面板、使弹窗时仍看清播放器，并恢复窗口拖动。
+- decisions: 保留居中对话框；遮罩完全透明（对话框卡片保持可读）；顶栏空白/品牌区可拖，交互控件不拖动。
+- changes: 弹窗遮罩设为全透明、卡片保留可读底色；顶栏非交互区域通过 Tauri `startDragging()` 显式拖动，按钮/输入/菜单项排除。
+- files: `src/components/TopBar.vue`、`src/composables/useWindowChrome.ts`、`src/style.css`、`tests/window-chrome.test.mjs`。
+- validation: Node全套64/64、Vite build、typecheck通过；浏览器computed style为透明遮罩/无blur、面板底色不透明度0.91。原生窗口拖动需用户实际桌面确认。
+- confirmed: 2026-12-02，用户确认弹窗时播放器可见且窗口拖动正常。
+
+## 2026-12-02 原生下拉框样式
+- status: done（用户确认“true”，下拉样式与菜单互斥符合预期）
+- request: 用户反馈下拉框选中时外边框强调色突兀、下拉选项样式需要优化；“更多”菜单在切换其他菜单/点击顶栏其他按钮时未收起。
+- changes: select 聚焦取消强调色外圈、采用低对比主题边框；option 面板文字/背景/选中/悬停态使用主题变量，精简批量列表小型 select 间距；“更多”菜单点击外部、切换语言/皮肤及 Escape 时关闭。
+- files: `src/style.css`、`src/components/TopBar.vue`、`tests/theme.test.mjs`、`tests/i18n.test.mjs`。
+- validation: 全套 Node 测试66/66、Vite build、typecheck通过。浏览器实测“更多”与语言/皮肤互斥、点击顶栏其他按钮关闭；select focus 无outline，选项默认/选中背景分别用 `--bg`/`--bg-selected`。Tauri API 保存错误只发生于普通浏览器预览。
+- confirmed: 2026-12-02，用户确认下拉框样式及更多菜单开合符合预期。
+
+## 2026-12-02 进度条与字幕语言/样式体验
+- status: done（2026-12-03，用户确认公共弹窗与字幕设置布局合适）
+- request: 修复进度条悬停导致播放器画面跳动；默认不询问语言，提供每次加载新视频时询问语言的可选项；字幕增加可配置底色/文字外观。
+- decisions: 语言提示在切换媒体前弹出，取消则保留当前视频；确认后所选语言用于本视频并更新后续默认值。语言设置不再常驻字幕设置窗；在原字幕设置窗提供逐视频询问开关与字幕样式预览/设置。所有弹窗共用 DialogShell 的标题/内容/操作栏，内容滚动且底部操作栏固定；字幕设置内保持适当间距并让操作栏与推理设置统一。“每次加载新视频时询问语言”排在“同时显示原文和译文”选项下方。
+- scope: `.seek-bar` 固定布局高度；统一 `loadVideo` 入口处理询问；字幕外观保存至 settings.json；中英文界面同步更新。
+- implementation: 加入共享 `DialogShell.vue`，字幕设置、语言确认、推理、批量任务与模型下载窗口使用同一标题/内容/底栏结构。字幕设置控件增加间距，按钮固定在弹窗底部；字号预览仅改变文字大小。进度条用固定布局盒和独立轨道，避免hover位移且加强轨道对比。
+- validation: Node 72/72、typecheck、Vite build、Rust settings tests 2/2通过。浏览器实测720/480px视口内容无滚动；360px视口内容区滚轮可滚动、隐藏滚动条，完成按钮仍可见。浏览器预览无Tauri运行环境，未验证真实IPC/桌面播放效果。
+- confirmed: 2026-12-03，用户确认统一弹窗壳、底栏固定和当前留白效果符合预期。
+
+## 2026-12-03 顶栏语言菜单翻译缺失
+- status: done（2026-12-03，用户确认菜单文本正常）
+- request: 用户截图反馈顶栏语言菜单显示 `subtitle.uiLocaleSystem` 等原始翻译 key。
+- root-cause: `useLocalePicker.ts` 引用 `subtitle.uiLocale*`，这些字幕设置专用文案在上一轮移除，界面语言菜单因此暴露 key。
+- changes: 选项翻译改归 `topbar.locale*`，中英文语言包补齐“跟随系统/简体中文/English”；i18n 测试校验所有菜单 labelKey 均有翻译。
+- validation: Node 73/73、typecheck、Vite build通过。浏览器实测打开菜单显示“跟随系统 / 简体中文 / English”，不再显示原始 key；浏览器预览的Tauri API初始化报错不影响该菜单渲染检查。
+- confirmed: 2026-12-03，用户确认语言菜单文本显示正常。
+
+## 2026-12-03 进度条滑块垂直对齐
+- status: done（用户已确认滑块居中，问题解决）
+- request: 用户反馈底部播放进度条圆形滑块相对轨道向下偏移。
+- root-cause: 自定义 WebKit range track 高4px、thumb高12px，但未设置负 margin 将滑块居中对齐。
+- change: WebKit seek/volume slider thumb 添加 `margin-top: -4px`；新增样式回归测试。
+- validation: Node 74/74、typecheck、Vite build通过。浏览器中进度设为50%并截图检查，滑块中心与4px轨道对齐。
+- confirmed: 2026-12-03，用户确认“已居中，问题解决”。

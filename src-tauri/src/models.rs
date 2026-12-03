@@ -13,6 +13,8 @@ pub struct ModelSpec {
     pub display: &'static str,
     pub url: &'static str,
     pub size: u64,
+    /// 用途: "asr" 识别 / "translate" 翻译。前端据此分组展示与将来按角色换模型。
+    pub role: &'static str,
 }
 
 pub const MANIFEST: &[ModelSpec] = &[
@@ -21,12 +23,14 @@ pub const MANIFEST: &[ModelSpec] = &[
         display: "识别模型 Whisper large-v3-turbo (1.5G)",
         url: "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
         size: 1_624_555_275,
+        role: "asr",
     },
     ModelSpec {
         rel: "qwen3-4b-q4km.gguf",
         display: "翻译模型 Qwen3-4B (2.3G)",
         url: "https://hf-mirror.com/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
         size: 2_497_280_736,
+        role: "translate",
     },
 ];
 
@@ -34,6 +38,7 @@ pub const MANIFEST: &[ModelSpec] = &[
 pub struct ModelStatus {
     pub rel: String,
     pub display: String,
+    pub role: String,
     pub missing: bool,
     pub downloading: bool,
     pub done_bytes: u64,
@@ -101,6 +106,7 @@ pub fn all_status(state: &DownloadState) -> Vec<ModelStatus> {
             ModelStatus {
                 rel: spec.rel.to_string(),
                 display: spec.display.to_string(),
+                role: spec.role.to_string(),
                 missing,
                 downloading,
                 done_bytes: done,

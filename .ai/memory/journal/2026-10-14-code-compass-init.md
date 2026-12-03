@@ -13,3 +13,4 @@
 - decision-links: D-001、D-003。
 - validation: 自检通过：9 个初始化文件、11 个模块、各模块不超过 8 行、active 16 行、AGENTS 17 行，索引源文件路径有效；独立 Reviewer verdict=pass，无 P0/P1 或实质 P2；核验现存 GPU 日志与符号来源，未重跑应用。原有跟踪文件与 stash 均保留。
 - follow-ups: 后续新增/删除/重命名源码或切换分支时核对路由；未蒸馏 journal 达 5 条再蒸馏。
+- distilled: 2026-12-02

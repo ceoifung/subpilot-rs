@@ -9,7 +9,7 @@
 ## m3u8 拖拽闪烁能否直接认定播放器后端无解？
 - 先查 main.js 的主动隐藏、恢复播放定时器和会话取消；2026-10-15无头桩验证了这些状态缺陷。
 - “WebKit旧帧交替/JS无解”尚需实际播放分支、逐帧媒体时间及最小对照证据；MP4转存只是备选策略。
-- files: src/main.js；journal/2026-10-15-player-seek-audit.md。
+- files: src/composables/usePlayerControls.ts、src/player-controller.ts；journal/2026-10-15-player-seek-audit.md。
 
 ## 怎么发版？GitHub Action 要改吗？
 - 私有仓库打 tag（v*，版本须与 package.json/tauri.conf.json/Cargo.toml 三处一致）→ build-trigger.yml 自动通知 subpilot-pub 四路构建挂 Release。两个 workflow 本体基本不用改。
@@ -36,7 +36,7 @@
 ## 拖拽时同一个画面变暗再变亮，像闪了两次？
 - 先查全屏缓冲提示是否有半透明黑背景：单seek也可经历seeking→seeked→waiting→playing，提示两次show/hide。
 - 2026-10-15已将video-loading改为右下角小提示，不再整幅压暗；勿直接认定为WSL或新旧帧交替。
-- files: src/style.css、src/main.js；journal/2026-10-15-buffer-overlay-dimming.md。后台模拟/build通过，真实显示待用户验证。
+- files: src/style.css、src/composables/useLoadingHint.ts；journal/2026-10-15-buffer-overlay-dimming.md。后台模拟/build通过，真实显示待用户验证。
 
 ## 能否自己打开网页播放m3u8、拖拽观察？
 - tests/browser/repro-server.mjs生成真实index/main复现页，只替换Tauri后端；记录媒体事件/帧时间，可切旧遮罩作同帧对照。
@@ -59,4 +59,22 @@
 - 底栏启动显示检查设备→加载识别（1/2）→加载翻译（2/2）→AI模型已加载（2/2）；未开视频也轮询，全部初始化完毕才ready。
 - 光带表示阶段处理中，底色只反映已完成模型数（0/2、1/2、2/2），不是模型内部字节百分比；缺失/失败停止动画并提示。
 - 加载优先占用底栏，批量面板仍同步；ready后交还字幕/批量进度，空闲仅提示一次，慢查询不重叠。
-- files: src/model-loading.mjs、main.js状态轮询、inference.rs与subtitle.rs；journal/2026-10-15-model-loading-progress.md。
+- files: src/model-loading.ts、composables/useStatusPoll.ts、inference.rs与subtitle.rs；journal/2026-10-15-model-loading-progress.md。
+
+## GPU 同进程运行 Whisper 和 llama 时出现 ggml 断言或崩溃怎么办？
+- 两套 native 库可能带不同版本的同名 ggml 符号；模型 Mutex 不能解决链接期符号串用。
+- 先审计实际符号定义/未定义引用，按库隔离命名并保持严格链接，不要用允许重复定义掩盖问题。
+- files: `third_party/whisper-rs-sys/build.rs`、`src-tauri/.cargo/config.toml`；journal/2026-10-14-ggml-isolation-cuda-fix.md、D-004。
+
+## Vue 改动在桌面端没显示或点击无反应怎么办？
+- Tauri 生产窗口加载嵌入的 `dist`；源码变更后需重新 build 并启动新 exe，不能用旧安装包判断。
+- 若界面已更新但交互失效，先查运行时控制台；`main.js` 顶层缺失 import 会中止后续 action 注册，常规 Vite build 未必发现。
+- 保持 Vue 单一 DOM/事件所有权；用 `tests/main-imports.test.mjs` 与浏览器行为验证交叉检查。
+- files: `src/main.ts`、`src/settings/mount.ts`、`src/components/`、`src/composables/`；journal/2026-12-02-full-vue-migration.md、2026-12-03-pure-vue-migration.md。
+
+## Vue 菜单或弹层遮住播放器、展开后挤乱布局怎么办？
+- 菜单用相对锚点 + 绝对定位脱离顶栏流；播放器侧按钮用绝对定位，避免作为 flex 子项挤占视频尺寸。
+- 遮罩与对话框卡片分开设色/透明度；若作者样式覆盖原生 `[hidden]`，必须显式定义隐藏态。
+- 顶栏独立弹出菜单需显式做互斥和点击外部关闭；原生 `<details>` 不会在点到任意其他控件时自动收起。
+- 用浏览器测打开/关闭后的 topbar、video、panel 几何尺寸，并覆盖窄屏；build/test 不能代替实际布局验证。
+- files: `src/style.css`、`src/App.vue`、`src/components/TopBar.vue`；journal/2026-12-02-locale-popup-layout.md、2026-12-02-playlist-toggle-overlay.md、2026-12-02-startup-overlay-guard.md。

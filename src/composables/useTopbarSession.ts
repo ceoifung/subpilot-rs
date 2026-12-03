@@ -1,0 +1,61 @@
+/**
+ * 顶栏意图：打开文件、打开字幕设置、URL 播放、播放列表、导出 SRT、批量、推理设置。
+ */
+import { invoke, openFile, saveFile, MEDIA_EXTENSIONS } from '../platform/tauri.ts';
+import { topbarActions } from './useTopbarActions.ts';
+import { setOverlay } from './useOverlays.ts';
+import { loadVideo } from './usePlayerSession.ts';
+import { loadPlaylist, installPlaylistActions } from './usePlaylistSession.ts';
+import { togglePlaylistPanel } from './usePlaylist.ts';
+import { prepareBatchPanel } from './useBatchSession.ts';
+import { playerInvoke } from './usePlayerSession.ts';
+import { setStatusText } from './useStatus.ts';
+import { refreshInferenceStatus } from './useSettings.ts';
+import { mediaRefs } from './usePlayerView.ts';
+
+export function installTopbarActions(): void {
+  Object.assign(topbarActions, {
+    openVideoFile: async () => {
+      const file = await openFile({
+        filters: [{ name: '视频/音频', extensions: MEDIA_EXTENSIONS }],
+      });
+      if (typeof file === 'string' && file) loadVideo(file);
+    },
+    openSubtitlePanel: () => { setOverlay('subtitleSettingsOverlay', true); },
+    playUrl: (url: string) => {
+      if (!/^https?:\/\//i.test(url)) {
+        setStatusText('⚠ 地址需要以 http:// 或 https:// 开头');
+        return;
+      }
+      loadVideo(url);
+    },
+    togglePlaylist: () => {
+      togglePlaylistPanel();
+      void loadPlaylist();
+    },
+    exportSubtitle: async () => {
+      try {
+        const content = await playerInvoke('get_srt_content') as string;
+        const raw = (mediaRefs.video?.dataset.path || '字幕').split(/[\\/?#]/).pop() || '字幕';
+        const stem = raw.replace(/\.[^.]+$/, '') || '字幕';
+        const path = await saveFile({
+          title: '保存字幕文件',
+          defaultPath: `${stem}.srt`,
+          filters: [{ name: 'SRT 字幕', extensions: ['srt'] }],
+        });
+        if (!path) return;
+        await invoke('write_text_file', { path, content });
+        setStatusText(`✓ 字幕已保存: ${path}`);
+      } catch (e) {
+        setStatusText(`⚠ ${e}`);
+      }
+    },
+    openBatchPanel: () => { prepareBatchPanel(); },
+    openInferencePanel: async () => {
+      await refreshInferenceStatus();
+      setOverlay('inferenceOverlay', true);
+    },
+  });
+
+  installPlaylistActions(path => { void loadVideo(path); });
+}

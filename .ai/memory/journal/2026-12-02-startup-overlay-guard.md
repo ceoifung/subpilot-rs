@@ -37,3 +37,4 @@ UA 样式 `display:none`。四个面板完全靠内联 `style="display:none"` �
 
 用户手上的旧 exe 仍会弹，需清理旧 dist 后重新构建（tauri build 的 beforeBuildCommand 会重建 dist）。
 未做 Rust 侧改动，未重新打包 exe。
+- distilled: 2026-12-02

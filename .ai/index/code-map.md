@@ -3,19 +3,34 @@
 > 基线：2026-10-14，main / fd81bdc。按模块定位后用 rg 查符号；每模块不超过 8 行。
 > 索引只覆盖当前分支；不要将残留构建目录或 Android 分支文件误认成 main 的实现。
 
-## module: 播放器界面与前端控制
-- entry: `index.html`、`src/main.js`、`src/player-controller.mjs`、`src/window-chrome.mjs`、`src/model-loading.mjs`、`src/themes.mjs`、`src/fullscreen-controls.mjs`、`src/style.css`
-- responsibility: 文件打开/拖放、播放控制、双语字幕、同步偏移、多皮肤主题和各面板交互。
-- data: HTML video、播放时间、字幕条目、Tauri invoke 参数和状态轮询。
-- depends: 后端命令、媒体服务器、字幕引擎。
-- notes: UI默认深夜墨黑皮肤，顶栏themePicker弹出8套深/浅播放器皮肤（themes.mjs定义，:root[data-theme=*]全变量驱动，settings.theme持久化，localStorage仅首帧缓存，播放画面恒黑）；黑色视频区为主、无边框菜单栏窗口控制（window-chrome）、字幕设置次级弹窗、播放列表嵌入stage-row视频右侧（不覆盖顶栏/进度条）、单击画面暂停（延迟220ms避让双击全屏）、底部播放进度与原生窗口全屏，空状态“闻弦歌·知雅意”；PlayerController管seek/媒体帧；main.js管会话/HLS/IPC，hls.js按需import(主包约54KB)；ModelLoadingIndicator复用底栏优先显示加载阶段，ready后交还处理进度；缓冲为角落提示；四个浮层由setOverlay统一开关并带hidden启动守卫。
+## module: 播放器界面与前端控制（Vue 全量渲染）
+- entry: `index.html`、`src/main.ts`、`src/App.vue`、`src/components/*.vue`、`src/components/dialogs/*.vue`、`src/style.css`、`src/settings/mount.ts`
+- responsibility: 界面 100% 由 Vue 组件渲染与持有 DOM；main.ts 只有 67 行启动编排（挂载 → 注册意图 → 起轮询 → 显示窗口），不含任何 DOM 查询。
+- data: HTML video（由 PlayerStage 暴露 `mediaRefs.video`）、`mediaRefs.seekFrame`、共享 store 状态、Tauri invoke 参数。
+- depends: 后端命令、媒体服务器、字幕引擎、Vue 组件、composables、`src/platform/tauri.ts`。
+- notes: index.html 仅保留首帧主题脚本与 `#app`；mount.ts 把 App.vue 挂到 `#app` 并提供 `reportBootFailure` 兜底。App 组合 TopBar/PlayerStage/PlaybackControls/PlaylistToggle/PlaylistPanel/StatusBar 与五个浮层，根节点 `.app-root` 用 `:class` 绑定 `fullscreenChrome`（全屏与自动隐藏不再改 document.body）。弹窗共用 `DialogShell.vue`；播放列表入口只有 App 的 stage-row 一处（`togglePlaylistPanel()` 是唯一翻转点）。
+- contract: 组件只发意图；main.ts 调用 installTopbarActions / installPlayerViewActions / installPlaylistActions / installBatchActions / installModelActions 注册实现。App.onMounted 通过 `bindMediaEvents(video, shell, controls)` 把媒体事件接到播放会话。
+
+## module: 平台桥接（唯一接触 Tauri 的位置）
+- entry: `src/platform/tauri.ts`、`src/platform/window.ts`
+- responsibility: 收敛 invoke / dialog open+save / 原生拖放；按需 `import()` Tauri 包，浏览器预览与 Node 测试自动降级为空实现。
+- data: `TauriBridge`（invoke/open/save/onDragDrop）、`MEDIA_EXTENSIONS` 文件类型白名单。
+- depends: `@tauri-apps/api/core`、`plugin-dialog`、`api/webview`（均动态导入）。
+- notes: 用 `setTauriBridge(stub)` / `setNativeWindowForTest()` 注入测试替身；此前 main.js 顶层静态 import 导致测试必须伪造整包模块，现已消除。`platform/window.ts` 收口 `@tauri-apps/api/window`（isMaximized/minimize/toggleMaximize/close/startDragging），浏览器降级为 null。**Tauri 包只允许在这两个文件出现。**
+
+## module: 共享 UI 状态与运行时（composables）
+- entry: `src/composables/usePlayerView.ts`、`usePlaybackSession.ts`、`useSubtitles.ts`、`useRemoteSource.ts`、`usePlayerSession.ts`、`usePlayerControls.ts`、`useLoadingHint.ts`、`useStatus.ts`、`useStatusPoll.ts`、`useBatch.ts`+`useBatchSession.ts`、`useModels.ts`+`useModelDownload.ts`、`usePlaylist.ts`+`usePlaylistSession.ts`、`useSettings.ts`、`useFullscreenChrome.ts`、`useWindowChrome.ts`、`src/i18n/index.ts`
+- responsibility: 展示状态（playerView/statusState/batchState/modelsState/playlistState）与运行时逻辑（换源、HLS、缓冲提示、字幕刷新、状态轮询、模型下载、批量、导出、快捷键）分层；纯 TS，可直接被 Node 测试导入。
+- data: playerView、playbackSession（会话编号/字幕引擎状态/流信息）、statusState、settings/ui_locale/theme。
+- depends: Vue 3 / Vue I18n / TypeScript；`platform/tauri`、`platform/window`；`player-controller.ts`、`model-loading.ts`、`themes.ts`。
+- notes: 状态栏写入走 `setStatusText/setStatusProgress/setModelProgress`，`ModelLoadingIndicator` 直接写 store（旧 `statusAdapters` DOM 假对象已删除）。会话隔离靠 `playbackSession.sessionId`，旧会话的异步结果一律丢弃。`useStatusPoll` 的模型优先/批量交还/字幕进度顺序与原先一致。
 
 ## module: 应用入口与命令层
 - entry: `src-tauri/src/main.rs`（`main`、`invoke_handler`、`AppState`）
 - responsibility: 注册 Tauri 命令、组织共享状态、连接播放器与后台模块。
 - data: 播放器请求、EngineStatus、模型/下载状态、批量任务、播放列表。
 - depends: subtitle、models、media_server、paths；Tauri v2 与 dialog 插件。
-- notes: main 是Rust入口；player_session隔离播放IPC；settings含inference_mode（缺字段默认hybrid）与theme（缺字段dark），启动先读设置再建模型缓存，get_inference_status返回本次配置；main窗口visible:false，splash占位窗口(public/splash.html)先显示，前端首帧后app_ready切主窗口，setup内8秒兜底强制显示。
+- notes: main 是Rust入口；player_session隔离播放IPC；settings含inference_mode（缺字段默认hybrid）、theme（缺字段dark）与ui_locale（缺字段system），启动先读设置再建模型缓存，get_inference_status返回本次配置；main窗口visible:false，前端首帧后app_ready显示主窗口，setup内5秒兜底强制显示。
 
 ## module: 字幕调度、缓存与共享模型
 - entry: `src-tauri/src/subtitle.rs`（`SubtitleEngine`、`SubtitleStore`、`ModelCache`）
@@ -39,7 +54,7 @@
 - notes: 应用由设备计划调用with_device；CPU为0层+空设备+关闭KQV/算子卸载；GPU全层单卡并试建context，初始化失败CPU重试。旧环境变量仅供独立诊断例。
 
 ## module: 推理设备策略与状态
-- entry: `src-tauri/src/inference.rs`；`index.html`的inferenceOverlay、`src/main.js`设置段。
+- entry: `src-tauri/src/inference.rs`；`components/dialogs/InferenceSettings.vue`、`composables/useSettings.ts`。
 - responsibility: 默认GPU识别/CPU翻译Hybrid及自动/CPU/GPU模式，整体显存预算、限时探测、设备配置与回退状态。
 - data: inference_mode、DevicePlan、InferenceStatus.loading（阶段/完成模型数/错误）、nvidia-smi可用显存。
 - depends: ModelCache、Whisper/翻译构造、settings.json；CUDA/单侧feature能力。
@@ -67,14 +82,14 @@
 - depends: std::net / std::fs；main 的 `get_media_url` 命令。
 
 ## module: 模型清单与下载引导
-- entry: `src-tauri/src/models.rs`；`src/main.js` 的模型面板；`main.rs` 的模型命令。
+- entry: `src-tauri/src/models.rs`；`composables/useModelDownload.ts` + `dialogs/ModelDownloadPanel.vue`；`main.rs` 的模型命令。
 - responsibility: 检测缺失模型、镜像下载、断点续传、取消、进度和完成后预载。
 - data: MANIFEST、GGML/GGUF、`.part`、ModelStatus、DownloadState。
 - depends: paths、ureq、ModelCache 预载回调。
 - notes: 2026-11-30起启动只查一次文件存在，缺失才弹；“稍后再说”后不轮询重弹，仅引擎报“找不到”时再弹。下载错误丢失、仅检查存在未修复。
 
 ## module: 批量导出与播放列表
-- entry: `src-tauri/src/main.rs`（`run_batch`、`batch_export`、`playlist_*`）；`src/main.js`。
+- entry: `src-tauri/src/main.rs`（`run_batch`、`batch_export`、`playlist_*`）；`composables/useBatchSession.ts`、`usePlaylistSession.ts`。
 - responsibility: 依次生成各文件字幕并导出；持久化播放历史及列表增删。
 - data: BatchState / BatchFileSpec / BatchInfo、每文件语言/目标、SRT、`playlist.json`。
 - depends: SubtitleEngine、共享 ModelCache、paths / data_dir。

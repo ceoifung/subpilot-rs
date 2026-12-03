@@ -20,3 +20,4 @@
 
 ## 追记 (同日): 桌面端空状态欢迎语
 - index.html + style.css: dropHint 改为 splash(🎬 + "让每一段视频，都听得懂"(与 Android 端同款) + 副行"本地播放 · AI 双语字幕 · 支持在线视频与直播" + 操作引导), 入场动画, has-video 即隐藏。slogan 字符串在 index.html splash-slogan 一处, 方便日后换文案。
+- distilled: 2026-12-02

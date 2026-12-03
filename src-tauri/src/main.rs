@@ -37,16 +37,51 @@ pub struct AppSettings {
     pub source_lang: String,
     /// 默认目标语言
     pub target_lang: String,
+    /// 字幕字号（像素）
+    #[serde(default = "default_subtitle_font_size")]
+    pub subtitle_font_size: u8,
+    /// 原文字幕颜色
+    #[serde(default = "default_subtitle_orig_color")]
+    pub subtitle_orig_color: String,
+    /// 译文字幕颜色
+    #[serde(default = "default_subtitle_zh_color")]
+    pub subtitle_zh_color: String,
+    /// 字幕背景透明度（0.0-0.9）
+    #[serde(default = "default_subtitle_bg_opacity")]
+    pub subtitle_bg_opacity: f32,
     /// 两个模型的设备策略；旧配置缺字段时使用GPU识别/CPU翻译。
     #[serde(default)]
     pub inference_mode: inference::InferenceMode,
     /// 界面皮肤主题 ID（默认 "dark"，支持 dark/midnight/forest/amber/violet/light/paper/sakura）。
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 界面语言: "system" / "zh-CN" / "en-US"。与字幕识别/翻译语言无关。
+    #[serde(default = "default_ui_locale")]
+    pub ui_locale: String,
 }
 
 fn default_theme() -> String {
     "dark".to_string()
+}
+
+fn default_ui_locale() -> String {
+    "system".to_string()
+}
+
+fn default_subtitle_font_size() -> u8 {
+    24
+}
+
+fn default_subtitle_orig_color() -> String {
+    "#ffffff".to_string()
+}
+
+fn default_subtitle_zh_color() -> String {
+    "#ffe4a0".to_string()
+}
+
+fn default_subtitle_bg_opacity() -> f32 {
+    0.68
 }
 
 impl Default for AppSettings {
@@ -55,8 +90,13 @@ impl Default for AppSettings {
             ask_language: false,
             source_lang: String::new(),
             target_lang: "简体中文".to_string(),
+            subtitle_font_size: default_subtitle_font_size(),
+            subtitle_orig_color: default_subtitle_orig_color(),
+            subtitle_zh_color: default_subtitle_zh_color(),
+            subtitle_bg_opacity: default_subtitle_bg_opacity(),
             inference_mode: inference::InferenceMode::Hybrid,
             theme: default_theme(),
+            ui_locale: default_ui_locale(),
         }
     }
 }
@@ -90,6 +130,11 @@ mod settings_tests {
         assert_eq!(old.target_lang, "English");
         assert_eq!(old.inference_mode, inference::InferenceMode::Hybrid);
         assert_eq!(old.theme, "dark");
+        assert_eq!(old.ui_locale, "system");
+        assert_eq!(old.subtitle_font_size, 24);
+        assert_eq!(old.subtitle_orig_color, "#ffffff");
+        assert_eq!(old.subtitle_zh_color, "#ffe4a0");
+        assert_eq!(old.subtitle_bg_opacity, 0.68);
     }
     #[test]
     fn modes_round_trip_and_unknown_values_are_rejected() {
@@ -247,6 +292,8 @@ fn main() {
             get_model_status,
             download_models,
             cancel_download,
+            get_models_dir,
+            open_models_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
@@ -533,6 +580,31 @@ fn download_models(state: State<AppState>) -> Result<String, String> {
 #[tauri::command]
 fn cancel_download(state: State<AppState>) {
     models::cancel_download(&state.download);
+}
+
+/// 模型目录绝对路径 (模型管理面板展示, 便于用户自行替换模型文件)
+#[tauri::command]
+fn get_models_dir() -> String {
+    paths::models_dir().to_string_lossy().to_string()
+}
+
+/// 在系统文件管理器中打开模型目录
+#[tauri::command]
+fn open_models_dir() -> Result<(), String> {
+    let dir = paths::models_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建模型目录: {e}"))?;
+    #[cfg(target_os = "windows")]
+    let program = ("explorer", vec![dir.to_string_lossy().to_string()]);
+    #[cfg(target_os = "macos")]
+    let program = ("open", vec![dir.to_string_lossy().to_string()]);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = ("xdg-open", vec![dir.to_string_lossy().to_string()]);
+
+    std::process::Command::new(program.0)
+        .args(program.1)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("无法打开模型目录: {e}"))
 }
 
 fn run_batch(

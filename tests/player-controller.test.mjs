@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlayerController } from '../src/player-controller.mjs';
+import { PlayerController } from '../src/player-controller.ts';
 
 function setup(frames = true) {
   const events = new Map(), callbacks = new Map(), processing = [], targets = [];

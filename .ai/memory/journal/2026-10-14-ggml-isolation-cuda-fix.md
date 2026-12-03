@@ -24,3 +24,4 @@
   - tauri dev 日志在应用启动即含 llama_context 行, 是预载翻译模型时创建的, 不要误判为已开视频。
 - decision-links: D-004。
 - follow-ups: 模型弹窗关闭重弹/下载错误丢失/存在性校验问题仍未修(原审计遗留); Windows MSVC + CUDA 路径未实测(objcopy 需换成 llvm 工具或 MSVC 等价物); android 分支尚未合并本次 objcopy 增强; release 构建(全 -g)体积增大可在发版时 strip。
+- distilled: 2026-12-02

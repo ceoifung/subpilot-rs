@@ -48,3 +48,19 @@
 ## D-008 模型加载以阶段与完成模型数复用处理底栏 (2026-10-15)
 - decision: 缓存发布真实加载阶段和完成数；底栏活动光带表示处理中，ready后交还字幕/批量进度，错误/缺失停止动画。
 - reason: 原生加载封装没有字节级百分比，不能以时间推算；初始化状态必须可查询，不能让加载长锁阻塞状态短锁。
+
+## D-009 Vue 作为界面 DOM 与交互的唯一所有者 (2026-12-02)
+- decision: Vue 组件负责渲染界面与处理交互；业务编排模块通过 composable 注册 action 并更新共享响应式状态，不直接维护同一 UI 节点。
+- reason: Vue 与外部脚本同时绑定/修改同一 DOM 会造成交互状态分裂；main.js 顶层执行错误还可能阻断后续 action 注册，需用运行时验证补足构建检查。
+- impact: `src/App.vue`、`src/components/`、`src/composables/`、`src/main.js`；新增 UI 行为应覆盖状态契约、导入注册与实际浏览器布局。
+
+## D-010 弹窗共用固定操作栏外壳 (2026-12-03)
+- decision: 字幕设置、语言确认、推理、批量任务和模型下载共用 DialogShell 的标题栏、滚动内容区与固定底栏；内容区可滚动但隐藏滚动条。
+- reason: 各弹窗底部按钮此前位置不一致；短视口下内容滚动不能挤掉完成/关闭操作。
+- impact: `src/components/dialogs/DialogShell.vue` 与各弹窗内容组件；保持各面板自身宽高/内容样式可定制。
+
+## D-011 迁移完成标准：删除「假 DOM 适配器」与源码切片测试 (2026-12-03)
+- decision: 判定「Vue 迁移完成」不看界面是否由 Vue 渲染，而看三件事：①组件外无 `getElementById`/`textContent=`/`setAttribute`；②入口只做启动编排；③Tauri 只出现在 `platform/tauri.ts` 桥接层。业务逻辑必须是可 import 的 composable。
+- reason: D-009 之后界面确已由 Vue 渲染，但 `main.js` 仍按 id 取节点、用 `statusAdapters` 伪造 `textContent`/`style.setProperty`/`setAttribute` 骗过旧模块，把 DOM 所有权问题藏了起来；测试靠字符串切片执行源码，重构时不断改边界，掩盖了耦合。
+- impact: `src/main.ts`、`src/composables/*`、`src/platform/tauri.ts`、`src/model-loading.mjs`、`tests/*`。新增功能应写 composable + 直接 import 的测试，不得再引入 DOM 形适配器或源码切片用例。
+- evidence: journal/2026-12-03-pure-vue-migration.md；Node 73/73 + typecheck + build + CDP 浏览器冒烟零错误。

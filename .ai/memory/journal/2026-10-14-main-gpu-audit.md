@@ -19,3 +19,4 @@
 - build-pitfall: 最初并行度 4；按用户要求改为 nproc（当时 32）。链接阶段补 CUDA_LIBRARY_PATH 指向 toolkit 根目录，复用对象完成构建。
 - decision-links: D-001、D-003。
 - follow-ups: 符号隔离/兼容性修复后严格链接并重测识别+翻译；修复 GPU 回退；另行处理模型弹窗/下载。以上均尚未实施。
+- distilled: 2026-12-02
