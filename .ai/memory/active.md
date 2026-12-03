@@ -1,5 +1,12 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-03 发布 v0.2.2
+- status: in-progress；用户要求推送 0.2.2 版本。
+- request: 同步应用版本元数据，提交并推送版本变更与 `v0.2.2` tag，触发 Release/Pages workflow。
+- context: `main` 与 `origin/main` 同步；JS、Rust 与 Tauri 版本元数据已更新为 0.2.2；`v0.2.1` tag 存在但 GitHub Release 不存在，`v0.2.2` 尚未创建。
+- validation: npm test 106/106、TypeScript 检查与前端构建通过；本地 cargo check 因缺少 libclang 未完成，release workflow 会安装该依赖。
+- next: 提交并推送版本变更和 `v0.2.2` tag。
+
 ## 2026-12-03 启用公开 GitHub Pages
 - status: done；用户确认配置与推送完成。
 - request: 用 `gh` 更新仓库可见性并配置 Pages 工作流部署；上传内容严格限于 `doc/index.html`。
