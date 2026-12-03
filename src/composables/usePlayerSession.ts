@@ -106,7 +106,7 @@ export async function loadVideo(path: string): Promise<void> {
   video.removeAttribute('src');
   video.load();
   video.dataset.path = path;
-  const mediaTitle = path.split(/[\\/]/).pop()!.split('?')[0] || '正在播放';
+  const mediaTitle = path.split(/[\\/]/).pop()!.split('?')[0] || t('app.mediaTitle');
   setMediaTitle(mediaTitle, path);
   setPlaylistActivePath(path);
   clearSubtitleView();

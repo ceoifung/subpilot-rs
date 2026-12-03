@@ -15,7 +15,7 @@ import {
 } from './useModels.ts';
 import { isOverlayOpen, setOverlay } from './useOverlays.ts';
 import { setStatusText } from './useStatus.ts';
-import { t } from '../i18n/index.ts';
+import { localizeRuntimeMessage, t } from '../i18n/index.ts';
 
 export interface ModelStatusRow {
   rel: string;
@@ -72,7 +72,7 @@ export function modelDeviceText(device: string): string {
 export function modelStatusText(entry: ModelEntry): string {
   if (!entry.missing) return t('model.ready');
   if (entry.downloading) return t('model.downloading', { percent: entry.percent.toFixed(1) });
-  if (entry.error) return t('model.error', { error: entry.error });
+  if (entry.error) return t('model.error', { error: localizeRuntimeMessage(entry.error) });
   if (entry.doneBytes > 0) return t('model.resume', { size: formatModelSize(entry.doneBytes) });
   return t('model.pending');
 }

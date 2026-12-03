@@ -23,5 +23,7 @@ export function mountVue(): Promise<void> {
 export function reportBootFailure(error: unknown): void {
   const host = document.querySelector(MOUNT_SELECTOR);
   if (!host || host.childElementCount) return;
-  host.textContent = `启动失败：${error instanceof Error ? error.message : String(error)}`;
+  host.textContent = String(i18n.global.t('status.startupFailed', {
+    error: error instanceof Error ? error.message : String(error),
+  }));
 }

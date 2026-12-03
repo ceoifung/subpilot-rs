@@ -7,6 +7,7 @@ import { batchActions, batchState, type BatchFile } from './useBatch.ts';
 import { settings } from './useSettings.ts';
 import { setOverlay } from './useOverlays.ts';
 import { setStatusText } from './useStatus.ts';
+import { t } from '../i18n/index.ts';
 
 export function refreshBatchButtons(): void {
   invoke('get_batch_status')
@@ -28,7 +29,7 @@ export function installBatchActions(): void {
     add: async () => {
       const files = await openFile({
         multiple: true,
-        filters: [{ name: '视频/音频', extensions: MEDIA_EXTENSIONS }],
+        filters: [{ name: t('topbar.videoAudioFilter'), extensions: MEDIA_EXTENSIONS }],
       });
       if (!files) return;
       const arr = Array.isArray(files) ? files : [files];

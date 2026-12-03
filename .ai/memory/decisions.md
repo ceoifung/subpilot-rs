@@ -64,3 +64,8 @@
 - reason: D-009 之后界面确已由 Vue 渲染，但 `main.js` 仍按 id 取节点、用 `statusAdapters` 伪造 `textContent`/`style.setProperty`/`setAttribute` 骗过旧模块，把 DOM 所有权问题藏了起来；测试靠字符串切片执行源码，重构时不断改边界，掩盖了耦合。
 - impact: `src/main.ts`、`src/composables/*`、`src/platform/tauri.ts`、`src/model-loading.mjs`、`tests/*`。新增功能应写 composable + 直接 import 的测试，不得再引入 DOM 形适配器或源码切片用例。
 - evidence: journal/2026-12-03-pure-vue-migration.md；Node 73/73 + typecheck + build + CDP 浏览器冒烟零错误。
+
+## D-012 固定运行时状态集中映射，未知错误保留原文 (2026-12-03)
+- decision: 界面固定文案使用 locale keys；Rust 返回的已知固定/参数化状态由 `localizeRuntimeMessage()` 映射，未知错误文本保持原样。
+- reason: 现有后端 API 返回自由文本，任意操作系统或底层错误无法安全地靠翻译覆盖；保留原文可避免丢失诊断细节。
+- impact: `src/i18n/index.ts` 与中英文语言包；新增长期稳定的错误契约时优先迁移到结构化错误码和参数。

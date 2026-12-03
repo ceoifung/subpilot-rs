@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { playerView, playerViewActions, mediaRefs } from '../composables/usePlayerView';
 import { settings } from '../composables/useSettings';
+import { localizeRuntimeMessage } from '../i18n/index';
 
 const { t } = useI18n();
 const videoEl = ref<HTMLVideoElement | null>(null);
@@ -36,12 +37,12 @@ const subtitleStyle = computed(() => ({
     <div id="subtitleOverlay" class="subtitle-overlay" :style="subtitleStyle">
       <div v-if="playerView.origVisible || playerView.zhVisible" class="subtitle-card">
         <div id="subOrig" v-show="playerView.origVisible" class="sub-orig">{{ playerView.origText }}</div>
-        <div id="subZh" v-show="playerView.zhVisible" class="sub-zh">{{ playerView.zhText }}</div>
+        <div id="subZh" v-show="playerView.zhVisible" class="sub-zh">{{ localizeRuntimeMessage(playerView.zhText) }}</div>
       </div>
     </div>
     <div id="videoLoading" class="video-loading" :class="{ show: playerView.loading }">
       <div class="spinner"></div>
-      <span id="loadingText">{{ playerView.loadingText }}</span>
+      <span id="loadingText">{{ localizeRuntimeMessage(playerView.loadingText) }}</span>
     </div>
     <div id="dropHint" class="drop-hint">
       <div class="splash">

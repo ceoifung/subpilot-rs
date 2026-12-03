@@ -76,5 +76,12 @@
 - 菜单用相对锚点 + 绝对定位脱离顶栏流；播放器侧按钮用绝对定位，避免作为 flex 子项挤占视频尺寸。
 - 遮罩与对话框卡片分开设色/透明度；若作者样式覆盖原生 `[hidden]`，必须显式定义隐藏态。
 - 顶栏独立弹出菜单需显式做互斥和点击外部关闭；原生 `<details>` 不会在点到任意其他控件时自动收起。
+- 容器按钮样式优先限定到直接子项（如 `.topbar > button`），避免后代选择器污染弹层内部按钮。
 - 用浏览器测打开/关闭后的 topbar、video、panel 几何尺寸，并覆盖窄屏；build/test 不能代替实际布局验证。
 - files: `src/style.css`、`src/App.vue`、`src/components/TopBar.vue`；journal/2026-12-02-locale-popup-layout.md、2026-12-02-playlist-toggle-overlay.md、2026-12-02-startup-overlay-guard.md。
+
+## 怎么补齐中英文界面文案与运行时状态？
+- 用户可见静态文案使用稳定 Vue I18n key；检查 key 在 `zh-CN`/`en-US` 均存在且插值占位符一致。
+- Rust 返回的固定状态可在 `localizeRuntimeMessage()` 做集中映射；未知系统或底层错误保留原文，避免丢失诊断信息。
+- 为常见带参数状态补回归测试；不要让业务逻辑依赖某种语言的展示字符串。
+- files: `src/i18n/index.ts`、`src/i18n/locales/*.json`、`tests/i18n.test.mjs`；journal/2026-12-02-vue-i18n-phase1.md、2026-12-03-locale-menu-translation.md、2026-12-03-hardcoded-text-internationalization.md。

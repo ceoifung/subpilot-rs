@@ -66,3 +66,8 @@
 - `ModelDownloadPanel.vue` 改为角色卡 + 状态摘要 + 进度条；`ModelManagerPanel.vue` 展示当前模型、设备、大小、文件路径和模型目录，保留“更换模型即将开放”占位；TopBar「更多」新增入口。
 - 修复 `index.html` 首帧内联 `<style>` 触发 Vite 6 构建失败的问题：改为同步脚本注入样式，首帧防闪烁效果不变。
 - 验证：Node 81/81、typecheck、build、cargo check、CDP 冒烟零错误；截图人工确认两面板无截断/重叠。桌面端真实打开模型目录仍待用户实测。
+
+## Stage 10 — 补齐界面与运行时文案国际化 (2026-12-03)
+- 将播放器控件、主题、状态栏、批量/模型面板及常见后端状态接入中英文 locale；未知底层错误保留原文。
+- 增加语言包 key/插值一致性和参数化运行时文案回归测试；修正 emoji 标记识别边界。
+- 蒸馏近期 Vue/i18n journal：地图明确 locale JSON 路由；FAQ 与 coding rule 记录 key 双语校验及运行时状态映射约定。

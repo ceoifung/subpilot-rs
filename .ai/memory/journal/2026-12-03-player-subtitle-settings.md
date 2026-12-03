@@ -15,3 +15,4 @@
   - `tests/dialog-shell.test.mjs`, `subtitle-language-prompt.test.mjs`, and updates to settings/player session/import tests
 - validation: Node 72/72, TypeScript typecheck, Vite build, Rust settings tests 2/2; browser geometry confirmed footer visible at 720px, 480px, and 360px viewport heights. At 360px, content area scrolls with wheel input while scrollbar is hidden. Browser preview lacks Tauri runtime; desktop IPC/playback not exercised.
 - impact: Subtitle appearance settings are persisted in existing settings.json; old settings get serde defaults. `ask_language` remains false by default.
+- distilled: 2026-12-03

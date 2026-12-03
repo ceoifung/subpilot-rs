@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { resolveUiLocale } from '../src/i18n/index.ts';
+import { i18n, localizeRuntimeMessage, resolveUiLocale, setAppLocale } from '../src/i18n/index.ts';
 
 const localeDir = new URL('../src/i18n/locales/', import.meta.url);
 const zh = JSON.parse(fs.readFileSync(new URL('zh-CN.json', localeDir), 'utf8'));
@@ -34,6 +34,22 @@ test('同一 key 的插值占位符在中英文之间保持一致', () => {
   const enFlat = flatten(en);
   for (const key of Object.keys(zhFlat)) {
     assert.deepEqual(placeholders(zhFlat[key]), placeholders(enFlat[key]), key);
+  }
+});
+
+test('已知运行时状态在英文界面中使用本地化文案', () => {
+  const previous = i18n.global.locale.value;
+  try {
+    setAppLocale('en-US');
+    assert.equal(localizeRuntimeMessage('⏳ 定位中, 重新拉流 (1/2)...'), '⏳ Seeking: reloading stream (1/2)…');
+    assert.equal(localizeRuntimeMessage('识别已领先 3 分钟, 待命...'), 'Recognition is 3 minutes ahead; waiting…');
+    assert.equal(localizeRuntimeMessage('AI模型已加载（2/2） · 识别GPU / 翻译CPU'), 'AI models ready (2/2) · Recognition: GPU / Translation: CPU');
+    assert.equal(localizeRuntimeMessage('12 / 15 · 失败 2'), '12 / 15 · failed 2');
+    assert.equal(localizeRuntimeMessage('📦 批量任务已启动: 4 个文件'), '📦 Batch task started: 4 files');
+    assert.equal(localizeRuntimeMessage('GPU识别 / CPU翻译：识别尝试GPU，无法使用时回退CPU；翻译固定CPU'), 'GPU recognition / CPU translation: recognition falls back to CPU if GPU is unavailable; translation stays on CPU.');
+    assert.equal(localizeRuntimeMessage('识别模型 Whisper large-v3-turbo (1.5G)'), 'Whisper large-v3-turbo (1.5 GB)');
+  } finally {
+    setAppLocale(previous);
   }
 });
 

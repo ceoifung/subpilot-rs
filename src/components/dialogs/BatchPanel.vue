@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { batchActions, batchState, LANG_OPTIONS, TARGET_OPTIONS, type BatchFile } from '../../composables/useBatch';
 import { setOverlay } from '../../composables/useOverlays';
 import DialogShell from './DialogShell.vue';
+import { localizeRuntimeMessage } from '../../i18n/index';
 
 const { t } = useI18n();
 
@@ -20,6 +21,10 @@ function stateClass(file: BatchFile): string {
   if (['处理中', '识别', '翻译', '音轨', 'Whisper'].some(p => st.startsWith(p))) return 'run';
   return '';
 }
+function stateText(file: BatchFile): string {
+  return localizeRuntimeMessage(file.state || t('batch.pending'));
+}
+const summaryText = computed(() => localizeRuntimeMessage(batchState.summary));
 function close() {
   setOverlay('batchOverlay', false);
 }
@@ -31,7 +36,7 @@ function close() {
     :title="t('batch.title')"
   >
     <template #header-trailing>
-      <span id="batchSummary" class="batch-summary">{{ batchState.summary }}</span>
+      <span id="batchSummary" class="batch-summary">{{ summaryText }}</span>
     </template>
     <div class="batch-toolbar">
       <label>{{ t('batch.language') }}</label>
@@ -63,7 +68,7 @@ function close() {
           </select>
           <span class="del" :title="t('batch.removeItemTitle')" @click.stop="batchActions.removeOne(file)">✕</span>
         </div>
-        <span class="st" :class="stateClass(file)" style="width:100%;text-align:right">{{ file.state || t('batch.pending') }}</span>
+        <span class="st" :class="stateClass(file)" style="width:100%;text-align:right">{{ stateText(file) }}</span>
       </div>
     </div>
     <div class="batch-progress"><div id="batchProgressBar" :style="{ width: `${batchState.progress}%` }"></div></div>

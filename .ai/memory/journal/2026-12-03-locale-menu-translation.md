@@ -7,3 +7,4 @@
 - changes: 将引用改为 `topbar.localeSystem`、`topbar.localeZh`、`topbar.localeEn`，并在中英文语言包添加对应翻译；i18n 测试检查 locale picker 使用的所有 key 均有翻译。
 - files: `src/composables/useLocalePicker.ts`, `src/i18n/locales/zh-CN.json`, `src/i18n/locales/en-US.json`, `tests/i18n.test.mjs`
 - validation: Node 73/73、typecheck、Vite build通过；浏览器实际打开菜单显示“跟随系统 / 简体中文 / English”。
+- distilled: 2026-12-03

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
+import { computed } from 'vue';
 import { playerView, playerViewActions } from '../composables/usePlayerView';
+import { localizeRuntimeMessage } from '../i18n/index';
 
 const { t } = useI18n();
+const syncLabel = computed(() => localizeRuntimeMessage(playerView.syncLabel));
 
 function onSeekDown(event: PointerEvent) {
   playerViewActions.beginSeekDrag(event.pointerId);
@@ -55,9 +58,9 @@ function onVolumeInput(event: Event) {
       <span class="spacer"></span>
       <div class="controls-right">
         <div class="sync-pill" role="group" :aria-label="t('player.syncAriaLabel')">
-          <button id="btnSyncEarly" class="sync-btn" type="button" :title="t('player.syncEarlyTitle')" @click="playerViewActions.adjustDelay(-0.2)">早</button>
-          <span id="syncLabel" class="sync-label">{{ playerView.syncLabel }}</span>
-          <button id="btnSyncLate" class="sync-btn" type="button" :title="t('player.syncLateTitle')" @click="playerViewActions.adjustDelay(0.2)">晚</button>
+          <button id="btnSyncEarly" class="sync-btn" type="button" :title="t('player.syncEarlyTitle')" @click="playerViewActions.adjustDelay(-0.2)">{{ t('player.syncEarlyShort') }}</button>
+          <span id="syncLabel" class="sync-label">{{ syncLabel }}</span>
+          <button id="btnSyncLate" class="sync-btn" type="button" :title="t('player.syncLateTitle')" @click="playerViewActions.adjustDelay(0.2)">{{ t('player.syncLateShort') }}</button>
         </div>
         <div class="vol-group">
           <button

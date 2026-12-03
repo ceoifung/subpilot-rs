@@ -12,12 +12,13 @@ import { playerInvoke } from './usePlayerSession.ts';
 import { setStatusText } from './useStatus.ts';
 import { refreshInferenceStatus } from './useSettings.ts';
 import { mediaRefs } from './usePlayerView.ts';
+import { t } from '../i18n/index.ts';
 
 export function installTopbarActions(): void {
   Object.assign(topbarActions, {
     openVideoFile: async () => {
       const file = await openFile({
-        filters: [{ name: '视频/音频', extensions: MEDIA_EXTENSIONS }],
+        filters: [{ name: t('topbar.videoAudioFilter'), extensions: MEDIA_EXTENSIONS }],
       });
       if (typeof file === 'string' && file) loadVideo(file);
     },
@@ -39,9 +40,9 @@ export function installTopbarActions(): void {
         const raw = (mediaRefs.video?.dataset.path || '字幕').split(/[\\/?#]/).pop() || '字幕';
         const stem = raw.replace(/\.[^.]+$/, '') || '字幕';
         const path = await saveFile({
-          title: '保存字幕文件',
+          title: t('topbar.saveSubtitleDialogTitle'),
           defaultPath: `${stem}.srt`,
-          filters: [{ name: 'SRT 字幕', extensions: ['srt'] }],
+          filters: [{ name: t('topbar.srtFilter'), extensions: ['srt'] }],
         });
         if (!path) return;
         await invoke('write_text_file', { path, content });

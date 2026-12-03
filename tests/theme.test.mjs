@@ -17,7 +17,7 @@ test('主题清单包含深浅多款皮肤且未知值回退到默认深夜墨�
   assert.equal(normalizeThemeId('sakura'), 'sakura');
   assert.equal(normalizeThemeId('unknown-skin'), DEFAULT_THEME_ID);
   assert.equal(normalizeThemeId(null), DEFAULT_THEME_ID);
-  assert.equal(getTheme('amber').name, '落日流金');
+  assert.equal(getTheme('amber').nameKey, 'theme.amber');
 });
 
 test('CSS 与 index.html 首帧防闪烁规则覆盖所有皮肤 ID', () => {

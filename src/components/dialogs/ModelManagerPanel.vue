@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { formatModelSize, modelActions, modelsState } from '../../composables/useModels';
 import { modelDeviceText, modelRoleText, modelStatusText } from '../../composables/useModelDownload';
+import { localizeRuntimeMessage } from '../../i18n/index';
 import DialogShell from './DialogShell.vue';
 
 const { t } = useI18n();
@@ -43,7 +44,7 @@ function statusText(entry: (typeof modelsState.entries)[number]) {
         <article v-for="entry in modelsState.entries" :key="entry.rel" class="model-card">
           <div class="model-card__head">
             <span class="model-role" :class="`model-role--${entry.role}`">{{ modelRoleText(entry.role) }}</span>
-            <span class="model-card__name" :title="entry.name">{{ entry.name }}</span>
+            <span class="model-card__name" :title="localizeRuntimeMessage(entry.name)">{{ localizeRuntimeMessage(entry.name) }}</span>
             <span class="model-status" :class="entry.state">{{ statusText(entry) }}</span>
           </div>
           <div class="model-card__meta">

@@ -14,3 +14,4 @@ WebKit range 轨道高度为 4px，滑块高度为 12px；在滑块样式添加 
 - `npm run typecheck` 与 `npm run build` 通过。
 - 浏览器截图中进度条滑块与轨道中心对齐。
 - 用户确认“已居中，问题解决”。
+- distilled: 2026-12-03

@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n';
+import { computed } from 'vue';
 import { statusState } from '../composables/useStatus';
+import { localizeRuntimeMessage } from '../i18n/index';
 
-const { t } = useI18n();
+const statusText = computed(() => localizeRuntimeMessage(statusState.text));
+const ariaLabel = computed(() => localizeRuntimeMessage(statusState.ariaLabel));
+const ariaText = computed(() => statusState.ariaText ? localizeRuntimeMessage(statusState.ariaText) : undefined);
 </script>
 
 <template>
@@ -11,15 +14,15 @@ const { t } = useI18n();
     :class="{ 'model-loading': statusState.modelLoading, 'model-load-error': statusState.modelError }"
     :style="{ '--progress': statusState.progress }"
   >
-    <span id="statusText" role="status">{{ statusState.text }}</span>
+    <span id="statusText" role="status">{{ statusText }}</span>
     <div
       id="statusProgress" class="status-progress" role="progressbar"
       aria-valuemin="0"
-      :aria-label="statusState.ariaLabel"
+      :aria-label="ariaLabel"
       :aria-valuemax="statusState.ariaMax"
       :aria-valuenow="statusState.ariaNow"
       :aria-busy="statusState.ariaBusy"
-      :aria-valuetext="statusState.ariaText || undefined"
+      :aria-valuetext="ariaText"
     ></div>
   </div>
 </template>

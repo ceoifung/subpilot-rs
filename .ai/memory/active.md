@@ -1,9 +1,9 @@
 # Active Context（当前工作焦点）
 
 - last-updated: 2026-12-03 11:58（Asia/Shanghai）
-- current: 纯 Vue 收口已稳定；新增模型下载弹窗结构化改造 + 「更多 → 模型管理」面板，展示当前模型、角色、运行设备、模型目录，并为将来换模型保留 action/entry 占位。
-- status: implemented-and-verified（Node 81/81、typecheck、build、cargo check、CDP 冒烟零错误；截图确认两个面板无截断/重叠）；**桌面端真实播放与打开模型目录未验收**，用户需 `npm run dev:gpu` 实测。
-- next: 用户实测桌面端播放/拖动/全屏/字幕，以及模型管理面板的「打开目录」；确认后再决定是否提交。
+- current: 界面文案、主题名称与常见运行时状态中英国际化已完成，用户确认效果符合预期。
+- status: done；已知固定状态和常见后端文案通过 locale 映射呈现；未知操作系统/底层错误细节仍可能保留原始文本。
+- next: 无；任务已记录至 `journal/2026-12-03-hardcoded-text-internationalization.md`。
 - architecture: 组件持有 DOM → 只发意图 → `install*Actions()` 注册实现 → 运行时逻辑在 composables（usePlayerSession/useRemoteSource/usePlayerControls/useStatusPoll/useModelDownload/useBatchSession/usePlaylistSession/useTopbarSession）→ Tauri 只在 `platform/`（tauri.ts / window.ts）。
 - entry: `index.html` 指向 `/src/main.ts`；`main.ts` 只做启动编排；`.app-root` 用 `:class` 绑定 fullscreenChrome；首帧主题样式改为普通脚本同步注入，避开 Vite 6 `html-inline-proxy` 构建错误。
 - tests: 旧切片用例已改为直接 import composable；新增 `tests/status-poll.test.mjs`、`tests/model-manager.test.mjs` 与浏览器冒烟三件套（vue-smoke-server/cdp/interact）+ `shoot-model-panels.mjs`。

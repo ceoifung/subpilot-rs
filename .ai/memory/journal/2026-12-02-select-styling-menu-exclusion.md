@@ -9,3 +9,4 @@
   - `tests/theme.test.mjs`, `tests/i18n.test.mjs`: 样式与菜单互斥回归覆盖。
 - data: 原生 select 的 focus/option CSS 与 TopBar `details.tools-menu` 开关状态。
 - pitfalls: 通用 `:focus-visible` 高于浏览器默认样式，select 要显式覆盖；`details` 原生菜单不会因任意文档点击自动关闭，需要文档级处理并保留菜单内交互。
+- distilled: 2026-12-03

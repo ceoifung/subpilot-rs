@@ -19,7 +19,7 @@
 - notes: 用 `setTauriBridge(stub)` / `setNativeWindowForTest()` 注入测试替身；此前 main.js 顶层静态 import 导致测试必须伪造整包模块，现已消除。`platform/window.ts` 收口 `@tauri-apps/api/window`（isMaximized/minimize/toggleMaximize/close/startDragging），浏览器降级为 null。**Tauri 包只允许在这两个文件出现。**
 
 ## module: 共享 UI 状态与运行时（composables）
-- entry: `src/composables/usePlayerView.ts`、`usePlaybackSession.ts`、`useSubtitles.ts`、`useRemoteSource.ts`、`usePlayerSession.ts`、`usePlayerControls.ts`、`useLoadingHint.ts`、`useStatus.ts`、`useStatusPoll.ts`、`useBatch.ts`+`useBatchSession.ts`、`useModels.ts`+`useModelDownload.ts`、`usePlaylist.ts`+`usePlaylistSession.ts`、`useSettings.ts`、`useFullscreenChrome.ts`、`useWindowChrome.ts`、`src/i18n/index.ts`
+- entry: `src/composables/usePlayerView.ts`、`usePlaybackSession.ts`、`useSubtitles.ts`、`useRemoteSource.ts`、`usePlayerSession.ts`、`usePlayerControls.ts`、`useLoadingHint.ts`、`useStatus.ts`、`useStatusPoll.ts`、`useBatch.ts`+`useBatchSession.ts`、`useModels.ts`+`useModelDownload.ts`、`usePlaylist.ts`+`usePlaylistSession.ts`、`useSettings.ts`、`useFullscreenChrome.ts`、`useWindowChrome.ts`、`src/i18n/index.ts`、`src/i18n/locales/*.json`
 - responsibility: 展示状态（playerView/statusState/batchState/modelsState/playlistState）与运行时逻辑（换源、HLS、缓冲提示、字幕刷新、状态轮询、模型下载、批量、导出、快捷键）分层；纯 TS，可直接被 Node 测试导入。
 - data: playerView、playbackSession（会话编号/字幕引擎状态/流信息）、statusState、settings/ui_locale/theme。
 - depends: Vue 3 / Vue I18n / TypeScript；`platform/tauri`、`platform/window`；`player-controller.ts`、`model-loading.ts`、`themes.ts`。

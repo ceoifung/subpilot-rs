@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { setOverlay } from '../../composables/useOverlays.ts';
 import DialogShell from './DialogShell.vue';
+import { localizeRuntimeMessage } from '../../i18n/index';
 import {
   settings,
   inferenceStatus,
@@ -55,8 +56,8 @@ const statusText = computed(() => {
     t('inference.asrDevice', { device: deviceText(state.whisper) }),
     t('inference.translateDevice', { device: deviceText(state.translate) }),
   ];
-  if (state.plan?.reason) lines.push(state.plan.reason);
-  if (state.notes?.length) lines.push(...state.notes);
+  if (state.plan?.reason) lines.push(localizeRuntimeMessage(state.plan.reason));
+  if (state.notes?.length) lines.push(...state.notes.map(localizeRuntimeMessage));
   return lines.join('\n');
 });
 

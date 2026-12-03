@@ -107,8 +107,8 @@ onBeforeUnmount(() => {
         <span class="theme-dot" aria-hidden="true"></span><span>{{ t('topbar.skin') }}</span>
       </button>
       <div id="themePopover" class="theme-popover" role="menu" :aria-label="t('topbar.themeMenuAriaLabel')" :hidden="!themeState.open">
-        <div v-for="group in themeGroups" :key="group.title" class="theme-group">
-          <div class="theme-group-title">{{ group.title }}</div>
+        <div v-for="group in themeGroups" :key="group.titleKey" class="theme-group">
+          <div class="theme-group-title">{{ t(group.titleKey) }}</div>
           <div class="theme-grid">
             <button
               v-for="theme in group.items"
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
               <span class="theme-orb" aria-hidden="true" :style="{ background: `linear-gradient(135deg, ${theme.bg} 0%, ${theme.panel} 52%, ${theme.accent} 100%)` }">
                 <span class="theme-check" aria-hidden="true">✓</span>
               </span>
-              <span class="theme-card-name">{{ theme.name }}</span>
+              <span class="theme-card-name">{{ t(theme.nameKey) }}</span>
             </button>
           </div>
         </div>

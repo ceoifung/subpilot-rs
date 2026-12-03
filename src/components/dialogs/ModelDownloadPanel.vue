@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { formatModelSize, modelActions, modelsReady, modelsState } from '../../composables/useModels';
 import { modelRoleText, modelStatusText } from '../../composables/useModelDownload';
+import { localizeRuntimeMessage } from '../../i18n/index';
 import DialogShell from './DialogShell.vue';
 
 const { t } = useI18n();
@@ -31,7 +32,7 @@ const readyCount = computed(() => modelsState.entries.filter(entry => !entry.mis
       <article v-for="entry in modelsState.entries" :key="entry.rel" class="model-card model-card--compact">
         <div class="model-card__head">
           <span class="model-role" :class="`model-role--${entry.role}`">{{ modelRoleText(entry.role) }}</span>
-          <span class="model-card__name" :title="entry.name">{{ entry.name }}</span>
+          <span class="model-card__name" :title="localizeRuntimeMessage(entry.name)">{{ localizeRuntimeMessage(entry.name) }}</span>
           <span class="model-card__size">{{ formatModelSize(entry.totalBytes) }}</span>
         </div>
         <div class="model-card__body">

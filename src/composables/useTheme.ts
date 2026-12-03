@@ -5,8 +5,8 @@ import { settings, setTheme as persistTheme } from './useSettings.ts';
 export const themeState = reactive({ id: 'dark', open: false });
 
 export const themeGroups = computed(() => [
-  { title: '深色外观', items: THEMES.filter(theme => theme.mode === 'dark') },
-  { title: '浅色外观', items: THEMES.filter(theme => theme.mode === 'light') },
+  { titleKey: 'theme.darkGroup', items: THEMES.filter(theme => theme.mode === 'dark') },
+  { titleKey: 'theme.lightGroup', items: THEMES.filter(theme => theme.mode === 'light') },
 ]);
 
 export function applyTheme(themeId: string, persist = true): string {

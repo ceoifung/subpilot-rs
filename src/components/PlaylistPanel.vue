@@ -29,7 +29,7 @@ const { t } = useI18n();
           @click="playlistActions.play(item.path)"
         >
           <span class="name" :title="item.path">{{ item.name }}</span>
-          <span class="del" title="删除记录" @click.stop="playlistActions.remove(item.path)">✕</span>
+          <span class="del" :title="t('player.playlistRemoveTitle')" @click.stop="playlistActions.remove(item.path)">✕</span>
         </div>
       </template>
     </div>
