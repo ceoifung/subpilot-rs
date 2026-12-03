@@ -1,5 +1,26 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-03 启用公开 GitHub Pages
+- status: in-progress；用户要求提交全部当前修改并推送到 `origin/main`。
+- request: 用 `gh` 更新仓库可见性并配置 Pages 工作流部署；上传内容严格限于 `doc/index.html`。
+- changes: Pages job 将生成的 `doc/index.html` 单独复制到 `pages-artifact/` 并断言其中只有一个文件；上传该暂存目录。GitHub 仓库可见性及 Pages workflow source 已通过 `gh` 更新。
+- validation: `gh repo view` 确认为 PUBLIC；Pages API 确认 `build_type=workflow`；发布工作流仅上传含单文件的 staging 目录；`git diff --check` 通过；HEAD 常见凭据格式扫描无命中。
+- next: 整理暂存区、提交页面与 Pages 工作流改动，再推送并确认远端提交。
+
+## 2026-12-03 忽略产品页生成物
+- status: done；用户确认取消跟踪并忽略 `doc/index.html` 符合预期。
+- request: 避免提交可从模板和版本元数据重新生成的产品页文件，同时保留 GitHub Pages 发布流程。
+- changes: `.gitignore` 忽略 `doc/index.html`；`git rm --cached` 仅暂存取消跟踪，不删除本地文件。
+- validation: 发布生成器成功；landing-page 测试 6/6；`git check-ignore` 命中；本地 `doc/index.html` 存在；`git diff --check` 通过。
+- pending: 无；取消跟踪在本地暂存区，尚未提交。
+
+## 2026-12-03 产品介绍页视觉优化
+- status: done；用户确认页面效果与 GitHub 导航图标符合预期，并明确不需要实机截图。
+- design: 面向本地视频双语字幕播放器，采用深石青放映室底色、低饱和暖白字幕与青柠播放信号色；Hero 左侧说明价值、右侧展示字幕舞台，避免通用 SaaS 卡片与渐变装饰。
+- changes: 「闻弦歌，知雅意」为 Hero 主标题；首页功能文案覆盖双语字幕、本地/HLS 播放、批量 SRT、主题与同步设置；配色改为深蓝、暖橙与青色；导航 GitHub 文本改为可访问的 SVG 品牌图标。按用户最新指示不加入 GPU 实机截图，保留现有 CSS 舞台示意。
+- validation: generator 成功；landing-page 测试 6/6；浏览器确认 GitHub 链接无可见文字、包含 aria-label 与 SVG 图标；页面已有中英切换及 390px 无横向溢出验证；`git diff --check` 通过。
+- pending: 无；GPU 实机截图按用户要求不加入，舞台区保留 CSS 示意。
+
 ## 2026-12-03 产品介绍静态站（doc/ + GitHub Pages）
 - status: done（源码、生成脚本、workflow 与测试完成；Pages 启用被当前 private 计划拦截）。
 - request: 打 tag 发布时同时生成 `doc/` 下的产品介绍静态页，形态参考 android-ad-cleaner 的 GitHub Pages 单页。

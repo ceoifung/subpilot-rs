@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SubPilot — 本地视频双语字幕播放器</title>
-  <meta name="description" content="SubPilot 是一款完全本地的视频双语字幕播放器，实时语音识别与翻译，支持 CPU/GPU 版本与应用内更新。">
+  <title>闻弦歌，知雅意 — SubPilot 本地视频双语字幕播放器</title>
+  <meta name="description" content="让每一段外语影像都更贴近你。SubPilot 以双语字幕陪你听见对白、读懂心意，在故事中自在前行。">
   <style>
     :root {
       --paper: #f8f7f3;
@@ -79,6 +79,8 @@
     .nav-links { display: flex; align-items: center; gap: 28px; font-size: 13px; color: var(--muted); }
     .nav-links a { transition: color 0.18s ease; }
     .nav-links a:hover { color: var(--ink); }
+    .nav-links .github-link { display: inline-flex; align-items: center; color: var(--ink); line-height: 0; }
+    .github-link svg { width: 20px; height: 20px; fill: currentColor; }
 
     .lang-btn {
       border: 1px solid var(--line);
@@ -235,6 +237,208 @@
       .download-row { align-items: flex-start; flex-direction: column; gap: 6px; }
       .section { padding: 64px 0; }
     }
+
+    :root {
+      color-scheme: dark;
+      --paper: #08131d;
+      --surface: #132431;
+      --ink: #f1f3f2;
+      --muted: #a3b4c1;
+      --line: #294354;
+      --accent: #f2a765;
+      --dark: #061019;
+      --signal: #68dce0;
+    }
+
+    html { scroll-padding-top: 84px; }
+    body { background: var(--paper); }
+    .ambient {
+      background:
+        radial-gradient(760px 560px at 82% 16%, rgba(38, 133, 185, 0.2), transparent 68%),
+        radial-gradient(680px 500px at 10% 27%, rgba(194, 93, 52, 0.13), transparent 66%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 48%);
+    }
+
+    header {
+      background: rgba(8, 19, 29, 0.9);
+      border-bottom-color: rgba(104, 220, 224, 0.16);
+    }
+    .mark { background: var(--accent); color: #20150f; border-radius: 6px; }
+    .nav-links a:hover, footer a:hover { color: var(--signal); }
+    .lang-btn { border-radius: 5px; color: var(--ink); }
+    .lang-btn:hover { border-color: var(--accent); }
+
+    .hero {
+      min-height: 720px;
+      gap: clamp(42px, 6.5vw, 96px);
+      padding-top: 96px;
+      padding-bottom: 96px;
+      position: relative;
+    }
+    .eyebrow {
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.025em;
+      text-transform: none;
+    }
+    .eyebrow::before { width: 7px; height: 7px; border-radius: 50%; }
+    h1 {
+      max-width: 610px;
+      font-size: clamp(44px, 5.5vw, 72px);
+      line-height: 1.12;
+      letter-spacing: -0.055em;
+      font-weight: 620;
+    }
+    .hero h1 {
+      font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif;
+      font-size: clamp(60px, 7.3vw, 92px);
+      line-height: 1.2;
+      letter-spacing: 0.08em;
+      font-weight: 500;
+      text-shadow: 0 0 42px rgba(104, 220, 224, 0.12);
+    }
+    .hero-sub { color: #bdcbd3; max-width: 490px; line-height: 1.85; }
+    .version-pill { border-bottom-color: var(--line); }
+    .version-pill .dot { background: var(--accent); }
+    .version-pill strong { color: var(--ink); }
+    .actions { gap: 12px; }
+    .btn { border-radius: 5px; min-height: 48px; }
+    .btn.primary { color: #21150f; background: var(--accent); }
+    .btn.primary:hover { background: #ffc98f; }
+    .btn.ghost { border-color: #476068; }
+    .btn.ghost:hover { border-color: var(--accent); }
+    .proof li::before { background: var(--signal); }
+
+    .mock {
+      position: relative;
+      border-radius: 12px;
+      border-color: rgba(155, 221, 231, 0.42);
+      box-shadow: 0 0 0 1px rgba(104, 220, 224, 0.12), 0 40px 110px rgba(0, 5, 12, 0.6);
+      transform: perspective(1400px) rotateY(-5deg) rotateZ(1deg);
+    }
+    .mock::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: -2px;
+      border-radius: inherit;
+      background: linear-gradient(135deg, rgba(104, 220, 224, 0.72), transparent 42%, rgba(242, 167, 101, 0.54));
+      filter: blur(18px);
+      opacity: 0.58;
+    }
+    .mock-bar { height: 42px; }
+    .mock-bar i { background: #688b9b; }
+    .mock-bar span {
+      margin-left: 8px;
+      font-size: 11px;
+      letter-spacing: 0.015em;
+      color: #c1d4df;
+    }
+    .mock-stage {
+      overflow: hidden;
+      background:
+        linear-gradient(180deg, transparent 48%, rgba(8, 18, 22, 0.08) 49%, #13252a 100%),
+        linear-gradient(150deg, #587477 0%, #29464d 42%, #172b33 100%);
+    }
+    .mock-stage::before {
+      background:
+        radial-gradient(ellipse at 71% 28%, rgba(222, 222, 169, 0.72) 0 5%, transparent 5.5%),
+        linear-gradient(154deg, transparent 0 46%, #2b4549 46.2% 63%, transparent 63.2%),
+        linear-gradient(27deg, transparent 0 48%, #203940 48.2% 71%, transparent 71.2%);
+      opacity: 1;
+    }
+    .mock-stage::after {
+      background: linear-gradient(180deg, transparent 58%, rgba(7, 17, 21, 0.48));
+    }
+    .mock-play {
+      width: 54px;
+      height: 54px;
+      border-color: rgba(237, 241, 233, 0.52);
+      background: rgba(12, 23, 29, 0.3);
+      font-size: 15px;
+    }
+    .mock-subs {
+      bottom: 25px;
+      border: 0;
+      border-radius: 3px;
+      background: rgba(7, 16, 20, 0.74);
+      padding: 9px 15px 10px;
+      backdrop-filter: blur(5px);
+    }
+    .mock-subs p { font-size: clamp(12px, 1.3vw, 15px); }
+    .mock-subs .origin { color: #c1ccca; font-size: 11px; }
+    .mock-controls { background: #111f25; }
+    .mock-track { background: #42575c; }
+    .mock-track::before { background: var(--accent); opacity: 1; }
+
+    .section { padding: 82px 0; }
+    .section-head { margin-bottom: 34px; }
+    .kicker {
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin-bottom: 10px;
+    }
+    .section h2 { font-size: clamp(30px, 3.5vw, 42px); letter-spacing: -0.045em; }
+    .section-lead { color: #b6c2c1; max-width: 620px; }
+    .grid { gap: 0 38px; }
+    .card { border-top-color: var(--line); padding-top: 20px; padding-bottom: 22px; }
+    .card .icon {
+      width: auto;
+      height: auto;
+      display: block;
+      border: 0;
+      border-radius: 0;
+      color: var(--accent);
+      font-size: 17px;
+      margin-bottom: 10px;
+    }
+    .card h3, .step h3 { color: var(--ink); }
+    .card p, .step p { color: var(--muted); }
+    #how { border-top: 1px solid var(--line); }
+    .step { border-left-color: var(--line); }
+    .step::before { color: var(--accent); }
+
+    .download-grid {
+      background: var(--surface);
+      border-color: #3a5157;
+      border-radius: 7px;
+    }
+    .download-card { padding: clamp(22px, 4vw, 38px); }
+    .download-card + .download-card { border-left-color: #3a5157; }
+    .download-card > p, .download-row small { color: var(--muted); }
+    .download-row { border-bottom-color: #354b52; }
+    .download-row a { border-bottom-color: #71847f; color: var(--accent); }
+    .download-row a:hover { color: #e4f49e; border-color: #e4f49e; }
+    .notice { border-left-color: var(--accent); color: #b6c2c1; }
+    footer { border-top-color: var(--line); }
+
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+    }
+
+    @media (max-width: 900px) {
+      .hero { min-height: 0; }
+      .mock { transform: none; }
+      #how { border-top: 0; }
+    }
+    @media (max-width: 520px) {
+      .hero { padding-top: 56px; }
+      .hero h1 { font-size: clamp(46px, 12vw, 60px); }
+      .actions { flex-direction: row; align-items: center; }
+      .btn { padding: 0 16px; }
+      .section { padding: 66px 0; }
+      .download-row { align-items: center; flex-direction: row; gap: 12px; }
+      .download-row span { min-width: 0; }
+      .download-row a { text-align: right; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
   </style>
 </head>
 <body data-tag="{{TAG}}">
@@ -249,7 +453,11 @@
       <nav class="nav-links">
         <a href="#features" data-i18n="navFeatures">功能</a>
         <a href="#download" data-i18n="navDownload">下载</a>
-        <a href="{{REPO_URL}}" target="_blank" rel="noopener">GitHub</a>
+        <a class="github-link" href="{{REPO_URL}}" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub">
+          <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8" />
+          </svg>
+        </a>
         <button class="lang-btn" id="langToggle" type="button" aria-label="Switch language">EN</button>
       </nav>
     </div>
@@ -258,9 +466,9 @@
   <main>
     <section class="wrap hero">
       <div>
-        <div class="eyebrow" data-i18n="heroEyebrow">LOCAL AI · BILINGUAL SUBTITLES</div>
-        <h1 data-i18n-html="heroTitle">把外语视频，<br>变成双语字幕。</h1>
-        <p class="hero-sub" data-i18n="heroSub">播放时自动识别语音并实时翻译，字幕跑在播放进度前面。所有 AI 推理都在本机完成，无需联网，无需 Python。</p>
+        <div class="eyebrow" data-i18n="heroEyebrow">双语字幕播放器</div>
+        <h1>闻弦歌，<br>知雅意</h1>
+        <p class="hero-sub" data-i18n="heroSub">播放视频时自动识别对白并生成双语字幕，让理解走在故事前面一点。视频留在本机，专注留给电影。</p>
         <div class="version-pill">
           <span class="dot"></span>
           <span data-i18n="versionLabel">当前版本</span>
@@ -272,14 +480,14 @@
           <a class="btn ghost" href="{{LATEST_URL}}" target="_blank" rel="noopener" data-i18n="allReleases">查看全部版本</a>
         </div>
         <ul class="proof">
-          <li data-i18n="proof1">完全本地推理</li>
-          <li data-i18n="proof2">CPU / GPU 双版本</li>
-          <li data-i18n="proof3">非商业开源</li>
+          <li data-i18n="proof1">自动生成双语字幕</li>
+          <li data-i18n="proof2">字幕略微跑在画面前</li>
+          <li data-i18n="proof3">本地视频与 HLS 在线视频</li>
         </ul>
       </div>
 
       <div class="mock" aria-hidden="true">
-        <div class="mock-bar"><i></i><i></i><i></i><span>SubPilot — Sintel</span></div>
+        <div class="mock-bar"><i></i><i></i><i></i><span>SubPilot / Sintel</span></div>
         <div class="mock-stage">
           <div class="mock-play">▶</div>
           <div class="mock-subs">
@@ -293,76 +501,76 @@
 
     <section class="wrap section" id="features">
       <div class="section-head">
-        <p class="kicker" data-i18n="featuresKicker">WHY SUBPILOT</p>
-        <h2 data-i18n="featuresTitle">为「边看边懂」而设计</h2>
-        <p class="section-lead" data-i18n="featuresLead">不是等一集播完再出字幕，而是让字幕略微领先画面；识别、翻译、缓存和导出都在本地完成。</p>
+        <p class="kicker" data-i18n="featuresKicker">观影体验</p>
+        <h2 data-i18n="featuresTitle">播放、理解、收藏，让好故事更近一步</h2>
+        <p class="section-lead" data-i18n="featuresLead">自动识别对白、生成双语字幕；从本地播放到批量导出，把理解与整理放进同一段观影体验。</p>
       </div>
       <div class="grid">
         <article class="card">
           <div class="icon">◎</div>
-          <h3 data-i18n="f1Title">完全本地</h3>
-          <p data-i18n="f1Desc">Whisper + Qwen3 GGUF 跑在本机，模型下载一次后离线可用，视频不需要上传。</p>
+          <h3 data-i18n="f1Title">自动生成双语字幕</h3>
+          <p data-i18n="f1Desc">播放时识别对白并实时翻译，原文与译文同步显示，不必停下来逐句查找。</p>
         </article>
         <article class="card">
           <div class="icon">⇄</div>
-          <h3 data-i18n="f2Title">追赶式字幕</h3>
-          <p data-i18n="f2Desc">识别线程按播放位置就近补跑，拖动进度条后从目标点继续，不从头排队。</p>
+          <h3 data-i18n="f2Title">字幕跑在画面前面</h3>
+          <p data-i18n="f2Desc">字幕随播放进度提前生成；快进后从目标位置继续，减少等待和错过。</p>
         </article>
         <article class="card">
           <div class="icon">◈</div>
-          <h3 data-i18n="f3Title">CPU / GPU 双版本</h3>
-          <p data-i18n="f3Desc">默认 GPU 识别 + CPU 翻译，显卡不可用时自动回退；也可以手动切换设备策略。</p>
+          <h3 data-i18n="f3Title">本地识别，视频不必上传</h3>
+          <p data-i18n="f3Desc">识别与翻译都在本机完成；模型准备好后，离线也能继续观看。</p>
         </article>
         <article class="card">
           <div class="icon">↻</div>
-          <h3 data-i18n="f4Title">应用内更新</h3>
-          <p data-i18n="f4Desc">CPU/GPU 使用独立签名更新源，不会串版；检查更新、下载进度和重启确认都在应用里。</p>
+          <h3 data-i18n="f4Title">本地视频与 HLS 在线播放</h3>
+          <p data-i18n="f4Desc">打开电脑中的影片，或粘贴 HLS 视频链接，在同一个播放器里继续观看。</p>
         </article>
         <article class="card">
           <div class="icon">▤</div>
-          <h3 data-i18n="f5Title">批量导出 SRT</h3>
-          <p data-i18n="f5Desc">多个文件后台依次生成字幕，每个文件可单独设置识别语言和翻译目标。</p>
+          <h3 data-i18n="f5Title">批量导出双语 SRT</h3>
+          <p data-i18n="f5Desc">多个视频依次处理，每部影片可单独设置语言，再把字幕文件留存下来。</p>
         </article>
         <article class="card">
           <div class="icon">◐</div>
-          <h3 data-i18n="f6Title">双语界面与皮肤</h3>
-          <p data-i18n="f6Desc">简体中文 / English / 跟随系统，另有多套深浅皮肤和全屏控制栏自动隐藏。</p>
+          <h3 data-i18n="f6Title">字幕与播放器，按你习惯调整</h3>
+          <p data-i18n="f6Desc">选择主题，调整字号、颜色与同步；全屏时控制栏会自动隐去。</p>
         </article>
       </div>
     </section>
 
     <section class="wrap section" id="how">
       <div class="section-head">
-        <p class="kicker" data-i18n="howKicker">HOW IT WORKS</p>
-        <h2 data-i18n="howTitle">三步开始</h2>
+        <p class="kicker" data-i18n="howKicker">你的下一场放映</p>
+        <h2 data-i18n="howTitle">选好影片，字幕自然跟上</h2>
       </div>
       <div class="steps">
         <article class="step">
-          <h3 data-i18n="s1Title">下载安装</h3>
-          <p data-i18n="s1Desc">选择与机器匹配的版本。有 NVIDIA 独显可选 GPU 版，否则选 CPU 版。</p>
+          <h3 data-i18n="s1Title">打开影片或 HLS 链接</h3>
+          <p data-i18n="s1Desc">选择本地视频，或粘贴在线视频地址，进入播放画面。</p>
         </article>
         <article class="step">
-          <h3 data-i18n="s2Title">首次启动下载模型</h3>
-          <p data-i18n="s2Desc">应用内下载器会自动获取 Whisper 与 Qwen3 模型，支持断点续传和取消。</p>
+          <h3 data-i18n="s2Title">选择识别与翻译语言</h3>
+          <p data-i18n="s2Desc">设定影片对白语言和目标语言，原文与译文便会一同出现。</p>
         </article>
         <article class="step">
-          <h3 data-i18n="s3Title">打开视频</h3>
-          <p data-i18n="s3Desc">本地文件或 HLS 在线视频都可以；字幕会提前生成，SRT 缓存让二次打开几乎秒出。</p>
+          <h3 data-i18n="s3Title">观看、回看，或导出字幕</h3>
+          <p data-i18n="s3Desc">字幕随播放生成；喜欢的内容可以保存为 SRT，之后再次查看。</p>
         </article>
       </div>
     </section>
 
     <section class="wrap section" id="download">
       <div class="section-head">
-        <p class="kicker" data-i18n="downloadKicker">DOWNLOAD</p>
+        <p class="kicker" data-i18n="downloadKicker">下载</p>
         <h2 data-i18n="downloadTitle">选择你的版本</h2>
-        <p class="section-lead" data-i18n="downloadLead">所有安装包均来自 GitHub Releases。GPU 版内置 CUDA Runtime，无需用户自行安装 CUDA Toolkit。</p>
+        <p class="section-lead" data-i18n="downloadLead">选择适合你设备的版本，开始下一场放映。</p>
       </div>
 
       <div class="download-grid">
         <article class="download-card">
           <h3 data-i18n="winTitle">Windows</h3>
-          <p data-i18n="winSub">NSIS 安装程序，支持应用内更新。</p>
+          <p data-i18n="winSub">安装后，开启下一场观看。</p>
           <div class="download-list">
             <div class="download-row">
               <span>CPU<small data-i18n="winCpuNote">无独显 / 通用</small></span>
@@ -377,7 +585,7 @@
 
         <article class="download-card">
           <h3>Linux</h3>
-          <p data-i18n="linuxSub">.deb 供手动安装；.AppImage 支持应用内更新。</p>
+          <p data-i18n="linuxSub">选择适合你的安装方式。</p>
           <div class="download-list">
             <div class="download-row">
               <span>CPU · AppImage<small data-i18n="linuxCpuNote">推荐，可应用内更新</small></span>
@@ -388,7 +596,7 @@
               <a href="{{LINUX_CPU_DEB_URL}}" target="_blank" rel="noopener" data-i18n="downloadLink">DEB ↗</a>
             </div>
             <div class="download-row">
-              <span>GPU · AppImage<small>NVIDIA / CUDA Runtime</small></span>
+              <span>GPU · AppImage<small data-i18n="linuxGpuNote">NVIDIA 显卡</small></span>
               <a href="{{LINUX_GPU_APPIMAGE_URL}}" target="_blank" rel="noopener" data-i18n="downloadLink">AppImage ↗</a>
             </div>
             <div class="download-row">
@@ -399,7 +607,7 @@
         </article>
       </div>
 
-      <div class="notice" data-i18n="upgradeNotice">0.2.1 及更早版本没有 updater 代码，首次升级需要手动安装新版本；之后即可在「更多 → 检查更新」中升级。</div>
+      <div class="notice" data-i18n="upgradeNotice">如果你从 0.2.1 或更早版本升级，首次需要重新安装；之后可以在应用内更新。</div>
     </section>
   </main>
 
@@ -417,63 +625,61 @@
   <script>
     const dict = {
       zh: {
-        navFeatures: "功能", navDownload: "下载",
-        heroEyebrow: "LOCAL AI · BILINGUAL SUBTITLES",
-        heroTitle: "把外语视频，<br>变成双语字幕。",
-        heroSub: "播放时自动识别语音并实时翻译，字幕跑在播放进度前面。所有 AI 推理都在本机完成，无需联网，无需 Python。",
+        navFeatures: "观影体验", navDownload: "下载",
+        heroEyebrow: "双语字幕播放器",
+        heroSub: "播放视频时自动识别对白并生成双语字幕，让理解走在故事前面一点。视频留在本机，专注留给电影。",
         versionLabel: "当前版本", downloadBtn: "下载 SubPilot", allReleases: "查看全部版本",
-        proof1: "完全本地推理", proof2: "CPU / GPU 双版本", proof3: "非商业开源",
+        proof1: "自动生成双语字幕", proof2: "字幕略微跑在画面前", proof3: "本地视频与 HLS 在线视频",
         mockTranslation: "世界并不总是你想象的那样。", mockOriginal: "The world is not always what you think.",
-        featuresKicker: "WHY SUBPILOT", featuresTitle: "为「边看边懂」而设计",
-        featuresLead: "不是等一集播完再出字幕，而是让字幕略微领先画面；识别、翻译、缓存和导出都在本地完成。",
-        f1Title: "完全本地", f1Desc: "Whisper + Qwen3 GGUF 跑在本机，模型下载一次后离线可用，视频不需要上传。",
-        f2Title: "追赶式字幕", f2Desc: "识别线程按播放位置就近补跑，拖动进度条后从目标点继续，不从头排队。",
-        f3Title: "CPU / GPU 双版本", f3Desc: "默认 GPU 识别 + CPU 翻译，显卡不可用时自动回退；也可以手动切换设备策略。",
-        f4Title: "应用内更新", f4Desc: "CPU/GPU 使用独立签名更新源，不会串版；检查更新、下载进度和重启确认都在应用里。",
-        f5Title: "批量导出 SRT", f5Desc: "多个文件后台依次生成字幕，每个文件可单独设置识别语言和翻译目标。",
-        f6Title: "双语界面与皮肤", f6Desc: "简体中文 / English / 跟随系统，另有多套深浅皮肤和全屏控制栏自动隐藏。",
-        howKicker: "HOW IT WORKS", howTitle: "三步开始",
-        s1Title: "下载安装", s1Desc: "选择与机器匹配的版本。有 NVIDIA 独显可选 GPU 版，否则选 CPU 版。",
-        s2Title: "首次启动下载模型", s2Desc: "应用内下载器会自动获取 Whisper 与 Qwen3 模型，支持断点续传和取消。",
-        s3Title: "打开视频", s3Desc: "本地文件或 HLS 在线视频都可以；字幕会提前生成，SRT 缓存让二次打开几乎秒出。",
-        downloadKicker: "DOWNLOAD", downloadTitle: "选择你的版本",
-        downloadLead: "所有安装包均来自 GitHub Releases。GPU 版内置 CUDA Runtime，无需用户自行安装 CUDA Toolkit。",
-        winTitle: "Windows", winSub: "NSIS 安装程序，支持应用内更新。",
+        featuresKicker: "观影体验", featuresTitle: "播放、理解、收藏，让好故事更近一步",
+        featuresLead: "自动识别对白、生成双语字幕；从本地播放到批量导出，把理解与整理放进同一段观影体验。",
+        f1Title: "自动生成双语字幕", f1Desc: "播放时识别对白并实时翻译，原文与译文同步显示，不必停下来逐句查找。",
+        f2Title: "字幕跑在画面前面", f2Desc: "字幕随播放进度提前生成；快进后从目标位置继续，减少等待和错过。",
+        f3Title: "本地识别，视频不必上传", f3Desc: "识别与翻译都在本机完成；模型准备好后，离线也能继续观看。",
+        f4Title: "本地视频与 HLS 在线播放", f4Desc: "打开电脑中的影片，或粘贴 HLS 视频链接，在同一个播放器里继续观看。",
+        f5Title: "批量导出双语 SRT", f5Desc: "多个视频依次处理，每部影片可单独设置语言，再把字幕文件留存下来。",
+        f6Title: "字幕与播放器，按你习惯调整", f6Desc: "选择主题，调整字号、颜色与同步；全屏时控制栏会自动隐去。",
+        howKicker: "你的下一场放映", howTitle: "选好影片，字幕自然跟上",
+        s1Title: "打开影片或 HLS 链接", s1Desc: "选择本地视频，或粘贴在线视频地址，进入播放画面。",
+        s2Title: "选择识别与翻译语言", s2Desc: "设定影片对白语言和目标语言，原文与译文便会一同出现。",
+        s3Title: "观看、回看，或导出字幕", s3Desc: "字幕随播放生成；喜欢的内容可以保存为 SRT，之后再次查看。",
+        downloadKicker: "下载", downloadTitle: "开启下一场放映",
+        downloadLead: "选择适合你设备的版本，开始下一场放映。",
+        winTitle: "Windows", winSub: "安装后，开启下一场观看。",
         winCpuNote: "无独显 / 通用", winGpuNote: "NVIDIA 显卡",
-        linuxSub: ".deb 供手动安装；.AppImage 支持应用内更新。",
-        linuxCpuNote: "推荐，可应用内更新", linuxDebNote: "手动安装",
+        linuxSub: "选择适合你的安装方式。",
+        linuxCpuNote: "推荐，可应用内更新", linuxDebNote: "手动安装", linuxGpuNote: "NVIDIA 显卡",
         downloadLink: "下载 ↗",
-        upgradeNotice: "0.2.1 及更早版本没有 updater 代码，首次升级需要手动安装新版本；之后即可在「更多 → 检查更新」中升级。",
+        upgradeNotice: "如果你从 0.2.1 或更早版本升级，首次需要重新安装；之后可以在应用内更新。",
         footerRepo: "源码", footerLicense: "CC BY-NC-SA 4.0 · 仅限非商业使用"
       },
       en: {
-        navFeatures: "Features", navDownload: "Download",
-        heroEyebrow: "LOCAL AI · BILINGUAL SUBTITLES",
-        heroTitle: "Turn any video<br>into bilingual subtitles.",
-        heroSub: "Speech is recognized and translated as you watch, with subtitles generated slightly ahead of playback. All AI inference runs locally — no network, no Python.",
+        navFeatures: "The experience", navDownload: "Download",
+        heroEyebrow: "A bilingual subtitle player",
+        heroSub: "SubPilot recognizes dialogue and brings original and translated subtitles together as you watch, so the story stays in focus.",
         versionLabel: "Current version", downloadBtn: "Download SubPilot", allReleases: "All releases",
-        proof1: "Fully local inference", proof2: "CPU / GPU builds", proof3: "Non-commercial open source",
+        proof1: "Bilingual subtitles as you watch", proof2: "Subtitles stay ahead of playback", proof3: "Local videos and HLS streams",
         mockTranslation: "The world is not always what you think.", mockOriginal: "世界并不总是你想象的那样。",
-        featuresKicker: "WHY SUBPILOT", featuresTitle: "Built for understanding while you watch",
-        featuresLead: "No waiting until the episode ends. Subtitles stay slightly ahead, while recognition, translation, caching and export all happen locally.",
-        f1Title: "Fully local", f1Desc: "Whisper + Qwen3 GGUF run on your machine. Download the models once and work offline; videos are never uploaded.",
-        f2Title: "Catch-up subtitles", f2Desc: "The recognizer prioritizes segments near the playhead and resumes from the target point after seeking.",
-        f3Title: "CPU / GPU builds", f3Desc: "GPU recognition + CPU translation by default, with automatic fallback; the device policy is configurable.",
-        f4Title: "In-app updates", f4Desc: "CPU and GPU use separate signed feeds, so builds never cross; checks, progress and restart confirmation stay in the app.",
-        f5Title: "Batch SRT export", f5Desc: "Generate subtitles for multiple files in sequence, with per-file recognition language and translation target.",
-        f6Title: "Bilingual UI & skins", f6Desc: "Simplified Chinese / English / Follow system, plus light and dark skins with auto-hiding fullscreen controls.",
-        howKicker: "HOW IT WORKS", howTitle: "Three steps to start",
-        s1Title: "Download", s1Desc: "Pick the matching build. Choose GPU for an NVIDIA card, otherwise CPU.",
-        s2Title: "Fetch models on first launch", s2Desc: "The in-app downloader fetches Whisper and Qwen3 with resume and cancel support.",
-        s3Title: "Open a video", s3Desc: "Local files and HLS streams both work. Subtitles are pre-rolled, and the SRT cache makes reopening instant.",
-        downloadKicker: "DOWNLOAD", downloadTitle: "Choose your build",
-        downloadLead: "All installers come from GitHub Releases. GPU builds bundle the CUDA Runtime, so no separate CUDA Toolkit is needed.",
-        winTitle: "Windows", winSub: "NSIS installers with in-app update support.",
+        featuresKicker: "The experience", featuresTitle: "Play, understand, and keep the stories you love",
+        featuresLead: "Follow dialogue with bilingual subtitles, move from local and HLS playback to batch export, and keep everything in one viewing space.",
+        f1Title: "Bilingual subtitles as you watch", f1Desc: "Dialogue is recognized and translated during playback, with the original and translation shown together.",
+        f2Title: "Subtitles stay ahead of the picture", f2Desc: "Subtitles are prepared as playback moves; after seeking, recognition resumes near your new position.",
+        f3Title: "On-device recognition, no video upload", f3Desc: "Recognition and translation happen on your device. Once models are ready, you can keep watching offline.",
+        f4Title: "Local files and HLS streams", f4Desc: "Open a video from your computer or paste an HLS link and keep watching in the same player.",
+        f5Title: "Batch bilingual SRT export", f5Desc: "Process multiple videos in sequence, set languages for each one, and save the subtitle files.",
+        f6Title: "Subtitles and playback, your way", f6Desc: "Choose a theme, adjust size, color and timing, then let fullscreen controls fade away.",
+        howKicker: "Your next screening", howTitle: "Choose a video and let the subtitles follow",
+        s1Title: "Open a video or HLS link", s1Desc: "Choose a local video or paste an online stream address to begin playback.",
+        s2Title: "Choose the subtitle languages", s2Desc: "Set the spoken language and translation target to see both lines together.",
+        s3Title: "Watch, revisit, or export", s3Desc: "Subtitles appear as you watch. Save them as SRT to keep or revisit later.",
+        downloadKicker: "Download", downloadTitle: "Your next story starts here",
+        downloadLead: "Choose the build for your computer and settle in for the next story.",
+        winTitle: "Windows", winSub: "Install and step into your next story.",
         winCpuNote: "No discrete GPU / universal", winGpuNote: "NVIDIA GPU",
-        linuxSub: ".deb for manual install; .AppImage supports in-app updates.",
-        linuxCpuNote: "Recommended, updatable", linuxDebNote: "Manual install",
+        linuxSub: "Choose the installation format that suits you.",
+        linuxCpuNote: "Recommended, updatable", linuxDebNote: "Manual install", linuxGpuNote: "NVIDIA GPU",
         downloadLink: "Download ↗",
-        upgradeNotice: "Versions 0.2.1 and earlier have no updater code. The first upgrade must be installed manually; after that use More → Check for updates.",
+        upgradeNotice: "If you are upgrading from 0.2.1 or earlier, reinstall once. Future updates are available in the app.",
         footerRepo: "Source", footerLicense: "CC BY-NC-SA 4.0 · Non-commercial only"
       }
     };

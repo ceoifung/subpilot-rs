@@ -299,11 +299,18 @@ jobs:
             --date "${{ steps.meta.outputs.date }}" \
             --out doc/index.html
 
+      - name: Prepare Pages artifact
+        run: |
+          rm -rf pages-artifact
+          mkdir -p pages-artifact
+          cp doc/index.html pages-artifact/index.html
+          test "$(find pages-artifact -type f | wc -l)" -eq 1
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: doc
+          path: pages-artifact
 
       - uses: actions/deploy-pages@v4
         id: deployment

@@ -53,6 +53,26 @@ test('landing page keeps bilingual switch and non-commercial notice', () => {
   assert.match(html, /CC BY-NC-SA 4\.0 · 仅限非商业使用/);
 });
 
+test('repository navigation uses an accessible GitHub icon', () => {
+  const { html } = generateLandingPage();
+  const link = html.match(/<a class="github-link"[\s\S]*?<\/a>/)?.[0];
+  assert.ok(link, 'missing GitHub navigation link');
+  assert.match(link, /aria-label="GitHub"/);
+  assert.match(link, /<svg[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(link, />\s*GitHub\s*<\/a>/);
+});
+
+test('landing page leads with the SubPilot brand motto', () => {
+  const { html } = generateLandingPage();
+  assert.match(html, /<h1>闻弦歌，<br>知雅意<\/h1>/);
+  assert.match(html, /<title>闻弦歌，知雅意 — SubPilot/);
+  assert.match(html, /播放视频时自动识别对白并生成双语字幕/);
+  assert.match(html, /SubPilot recognizes dialogue and brings original and translated subtitles together/);
+  assert.match(html, /批量导出双语 SRT/);
+  assert.match(html, /Batch bilingual SRT export/);
+  assert.doesNotMatch(html, /无需 Python|no Python|Whisper \+ Qwen3|CUDA Toolkit|CUDA Runtime/i);
+});
+
 test('unknown placeholders fail the generation instead of leaking into the site', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'subpilot-landing-template-'));
   const template = path.join(dir, 'template.html');

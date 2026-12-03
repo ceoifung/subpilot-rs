@@ -16,3 +16,9 @@ tests/core/
 .tauri-keys/
 *.key.secret
 src-tauri/private.key
+
+# 产品页由发布工作流从模板生成
+doc/index.html
+
+# Pages 上传暂存目录
+pages-artifact/
