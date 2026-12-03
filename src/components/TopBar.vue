@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { updaterState } from '../composables/useUpdater.ts';
 import { topbarState } from '../composables/useTopbar';
 import { topbarActions } from '../composables/useTopbarActions';
 import { modelActions } from '../composables/useModels';
@@ -15,6 +16,9 @@ import {
 
 const { t } = useI18n();
 const toolsMenu = ref<HTMLDetailsElement | null>(null);
+
+/** 后台检查发现新版本后，在“检查更新”项上显示小圆点提示（不弹窗打扰）。 */
+const updateAvailable = computed(() => updaterState.value.phase === 'available');
 
 function closeToolsMenu() {
   if (toolsMenu.value) toolsMenu.value.open = false;
@@ -137,6 +141,10 @@ onBeforeUnmount(() => {
         <button id="btnBatch" @click="runTool(topbarActions.openBatchPanel)">{{ t('topbar.batchExport') }}</button>
         <button id="btnInference" @click="runTool(topbarActions.openInferencePanel)">{{ t('topbar.inference') }}</button>
         <button id="btnModelManager" @click="runTool(() => { void modelActions.openManager(); })">{{ t('topbar.modelManager') }}</button>
+        <button id="btnCheckUpdate" @click="runTool(topbarActions.openUpdatePanel)">
+          {{ t('topbar.checkUpdate') }}
+          <span v-if="updateAvailable" class="update-dot" aria-hidden="true"></span>
+        </button>
       </div>
     </details>
 

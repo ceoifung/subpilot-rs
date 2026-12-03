@@ -237,6 +237,8 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState {
             engine: Mutex::new(subtitle::SubtitleEngine::new(Arc::clone(&models))),
             player_session: AtomicU64::new(0),
@@ -294,9 +296,28 @@ fn main() {
             cancel_download,
             get_models_dir,
             open_models_dir,
+            restart_app,
+            get_build_variant,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SubPilot");
+}
+
+/// 重启应用（Tauri updater 安装完成后调用）
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    // 重启应用：退出当前进程，Windows 安装程序会重新启动新版本
+    let _ = app.exit(0);
+}
+
+/// 当前构建变体：编译了 cuda-whisper feature 的是 GPU 版，否则为 CPU 版。
+/// 前端据此展示对应文案；实际的更新源由构建时注入的 endpoint 决定（CPU/GPU 各自清单）。
+#[tauri::command]
+fn get_build_variant() -> &'static str {
+    #[cfg(feature = "cuda-whisper")]
+    { "gpu" }
+    #[cfg(not(feature = "cuda-whisper"))]
+    { "cpu" }
 }
 
 /// 启动字幕引擎 (前端 loadVideo 时调用); 已有 SRT 缓存则直接使用

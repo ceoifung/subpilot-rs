@@ -14,6 +14,7 @@ import { installPlaybackSession, loadVideo } from './composables/usePlayerSessio
 import { installBatchActions } from './composables/useBatchSession.ts';
 import { bootstrapModelCheck, installModelActions, startModelOverlayPolling } from './composables/useModelDownload.ts';
 import { pollStatusBar } from './composables/useStatusPoll.ts';
+import { bootstrapUpdater } from './composables/useUpdater.ts';
 
 /** 应用启动：所有副作用都在挂载完成后按依赖顺序接线。 */
 export async function bootstrap(): Promise<void> {
@@ -52,6 +53,9 @@ export async function bootstrap(): Promise<void> {
   setInterval(pollStatusBar, 800);
 
   installKeyboardShortcuts();
+
+  // 启动后静默检查更新（非阻塞，不会影响启动）。
+  bootstrapUpdater();
 
   // 首屏初始化完成：同步窗口背景色后显示窗口（窗口以 visible:false 创建）。
   const bg = getComputedStyle(document.body).backgroundColor;

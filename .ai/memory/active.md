@@ -1,5 +1,19 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-03 README 重写
+- status: done。旧 README 停留在“原生 JS 无框架 + subpilot-pub dispatch 发布”，已按现状重写：Vue 3 + TS + i18n 技术栈、8 套皮肤/中英界面/更多菜单功能表、subpilot-rs 自包含 release.yml 四路构建+汇总发布、CPU/GPU 分源签名更新、下载安装表与首次手动升级提示、开发命令与 WSL 备忘。
+- files: README.md。
+
+## 2026-12-03 Tauri Updater + 分源签名发布
+- status: done（源码与本地验证完成；GitHub Secrets 与 CI 首次实跑待用户）。
+- request: 开源 subpilot-rs 前接入应用内更新，CPU/GPU 更新源分离，签名私钥仅存 Secret，汇总任务统一发布。
+- changes: 加 tauri-plugin-updater/process + 前端包与权限；useUpdater.ts（真实 API，动态 import）+ UpdateDialog + 更多菜单入口 + i18n；updater.cpu/gpu.json 分源 endpoint + desktop.mjs 注入；release.conf.json 仅 CI 生成更新产物；release.yml 四路构建 + 单一 publish 汇总发布；generate-update-manifest.mjs 生成两份清单；build-trigger.yml 改名 .disabled。
+- 关键坑: updater 插件无 init()（用 Builder::new().build()）；权限是 process:allow-restart；createUpdaterArtifacts 只在发布构建开，否则本地缺密钥构建失败。
+- validation: typecheck / npm test 100/100 / npm run build / cargo check(CPU) 全通过；清单生成脚本用模拟资产验证 CPU/GPU 分离正确。
+- secrets: TAURI_SIGNING_PRIVATE_KEY 与 TAURI_SIGNING_PRIVATE_KEY_PASSWORD 已用 gh CLI 配到 ceoifung/subpilot-rs（2026-12-03）；release.yml 显式 contents:write 可创建 Release。
+- next(用户): 开源后核对 endpoint repo 名；四路 CI 首跑核对 NSIS/AppImage 更新产物文件名、RUST_TOOLCHAIN=1.94、fatbin 自检；测试版 Release 验证升级/签名失败/离线/取消/重启。
+- detail: journal/2026-12-03-tauri-updater-release.md。
+
 - last-updated: 2026-12-03 11:58（Asia/Shanghai）
 - current: 界面文案、主题名称与常见运行时状态中英国际化已完成，用户确认效果符合预期。
 - status: done；已知固定状态和常见后端文案通过 locale 映射呈现；未知操作系统/底层错误细节仍可能保留原始文本。

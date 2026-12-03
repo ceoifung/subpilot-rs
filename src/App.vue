@@ -12,6 +12,7 @@ import ModelDownloadPanel from './components/dialogs/ModelDownloadPanel.vue';
 import ModelManagerPanel from './components/dialogs/ModelManagerPanel.vue';
 import SubtitleSettings from './components/dialogs/SubtitleSettings.vue';
 import SubtitleLanguagePrompt from './components/dialogs/SubtitleLanguagePrompt.vue';
+import UpdateDialog from './components/dialogs/UpdateDialog.vue';
 import { overlays, setOverlay } from './composables/useOverlays';
 import { playlistState } from './composables/usePlaylist';
 import { resolveSubtitleLanguageChoice } from './composables/useSubtitleLanguagePrompt';
@@ -55,6 +56,9 @@ function onLanguagePromptKeydown(event: KeyboardEvent) {
 }
 function onModelManagerKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') setOverlay('modelManagerOverlay', false);
+}
+function onUpdateKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') setOverlay('updateOverlay', false);
 }
 </script>
 
@@ -116,6 +120,13 @@ function onModelManagerKeydown(event: KeyboardEvent) {
       @keydown="onModelManagerKeydown"
     >
       <ModelManagerPanel />
+    </div>
+    <div
+      id="updateOverlay" class="batch-overlay"
+      :hidden="!overlays.updateOverlay" :style="overlayStyle('updateOverlay')"
+      @keydown="onUpdateKeydown"
+    >
+      <UpdateDialog />
     </div>
   </div>
 </template>

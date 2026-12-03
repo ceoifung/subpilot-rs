@@ -12,6 +12,7 @@ import { playerInvoke } from './usePlayerSession.ts';
 import { setStatusText } from './useStatus.ts';
 import { refreshInferenceStatus } from './useSettings.ts';
 import { mediaRefs } from './usePlayerView.ts';
+import { checkForUpdate } from './useUpdater.ts';
 import { t } from '../i18n/index.ts';
 
 export function installTopbarActions(): void {
@@ -55,6 +56,11 @@ export function installTopbarActions(): void {
     openInferencePanel: async () => {
       await refreshInferenceStatus();
       setOverlay('inferenceOverlay', true);
+    },
+    openUpdatePanel: () => {
+      setOverlay('updateOverlay', true);
+      // 每次打开菜单都主动检查一次；弹窗会显示检查状态，检查完成前保持占位。
+      void checkForUpdate(true);
     },
   });
 

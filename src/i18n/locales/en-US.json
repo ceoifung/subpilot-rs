@@ -40,6 +40,8 @@
     "batchExport": "Batch Export",
     "inference": "Inference Device",
     "modelManager": "Model Manager",
+    "checkUpdate": "Check for Updates",
+    "updateAvailable": "Update Available",
     "minimize": "Minimize",
     "maximize": "Maximize",
     "restore": "Restore",
@@ -278,5 +280,28 @@
     "light": "Cloud White",
     "paper": "Warm Paper",
     "sakura": "Sakura"
+  },
+  "update": {
+    "title": "Check for Updates",
+    "current": "Current version v{version}",
+    "found": "New version v{version} available",
+    "notes": "Release notes",
+    "noNotes": "No release notes provided.",
+    "checking": "Checking for updates…",
+    "upToDate": "You are up to date.",
+    "downloading": "Downloading update {percent}%",
+    "downloadingUnknown": "Downloading update…",
+    "ready": "Download complete. The app will restart after installation.",
+    "installing": "Installing and restarting…",
+    "busy": "A batch export or model download is running. Installation will resume when it finishes; please keep the app open.",
+    "download": "Download Update",
+    "installRestart": "Install and Restart",
+    "recheck": "Check Again",
+    "later": "Later",
+    "failed": "Update failed: {error}",
+    "unsupported": "In-app updates are unavailable here (check from the desktop app).",
+    "variant": "Running the {variant} build; the matching update feed is used automatically.",
+    "variantCpu": "CPU",
+    "variantGpu": "GPU"
   }
 }

@@ -36,7 +36,7 @@ test('main.js 所需外部模块符号全部已导入', () => {
     'installTopbarActions', 'installPlayerViewActions', 'installKeyboardShortcuts',
     'installPlaybackSession', 'loadVideo', 'installBatchActions',
     'bootstrapModelCheck', 'installModelActions', 'startModelOverlayPolling',
-    'pollStatusBar',
+    'pollStatusBar', 'bootstrapUpdater',
   ];
   const missing = required.filter(name => !imports.has(name));
   assert.deepEqual(missing, [], `main.js 缺少导入: ${missing.join(', ')}`);

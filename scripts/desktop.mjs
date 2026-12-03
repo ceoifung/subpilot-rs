@@ -60,7 +60,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (env.LIBCLANG_PATH) console.log(`[SubPilot] libclang: ${env.LIBCLANG_PATH}`);
     if (mode === 'gpu') console.log(`[SubPilot] CUDA: ${env.CUDA_PATH || '系统工具链'}；架构: ${env.CUDAARCHS || '构建系统默认'}`);
     if (!extra.includes('--check')) {
-      const args = [path.join(project, 'node_modules/@tauri-apps/cli/tauri.js'), command, ...(mode === 'gpu' ? ['--features', 'cuda-whisper'] : []), ...extra];
+      // 更新源按变体分离：CPU/GPU 各自嵌入 latest-cpu.json / latest-gpu.json 的 endpoint。
+      // tauri.conf.json 里的默认 endpoint 仅作兜底；正式 build 用 --config 覆盖为对应变体。
+      // 发布构建（SUBPILOT_RELEASE_BUILD=1，CI 注入）再叠加 release.conf.json 生成签名更新产物；
+      // 本地 build:cpu/build:gpu 不生成更新产物，避免无签名密钥时构建失败。
+      const configs = [];
+      if (command === 'build') {
+        configs.push('--config', path.join(project, `src-tauri/updater.${mode}.json`));
+        if (env.SUBPILOT_RELEASE_BUILD === '1') {
+          configs.push('--config', path.join(project, 'src-tauri/release.conf.json'));
+        }
+      }
+      const args = [path.join(project, 'node_modules/@tauri-apps/cli/tauri.js'), command, ...(mode === 'gpu' ? ['--features', 'cuda-whisper'] : []), ...configs, ...extra];
       const child = spawn(process.execPath, args, { cwd: project, env, stdio: 'inherit', windowsHide: true });
       child.on('error', error => { console.error(error.message); process.exitCode = 1; });
       child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });

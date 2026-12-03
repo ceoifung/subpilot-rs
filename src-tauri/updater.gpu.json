@@ -1,0 +1,9 @@
+{
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ceoifung/subpilot-rs/releases/latest/download/latest-gpu.json"
+      ]
+    }
+  }
+}

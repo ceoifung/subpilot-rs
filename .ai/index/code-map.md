@@ -101,6 +101,20 @@
 - depends: Rust/CMake/native ML、Node、平台工具链；`.github/workflows/build-trigger.yml` 触发公开仓库构建。
 - notes: Vite/Tauri dev端口统一17430（避开WSL镜像网络的Windows保留范围）；严格链接无 --allow-multiple-definition，cuda-whisper/cuda-llama供二分诊断；Windows dev/release均GUI子系统，无边框与原生深色首帧由tauri.conf配置。
 
+## module: 应用内更新（Tauri updater）
+- entry: `src/composables/useUpdater.ts`、`src/components/dialogs/UpdateDialog.vue`、`src-tauri/src/main.rs`（restart_app/get_build_variant）、`src-tauri/updater.cpu.json`、`src-tauri/updater.gpu.json`、`src-tauri/release.conf.json`。
+- responsibility: 后台静默检查、更多菜单手动检查、版本说明/进度弹窗、用户确认后安装重启；批量/模型任务忙时延后安装。
+- data: updaterState（phase/version/notes/downloaded/total/percent/busy/error）、UpdateHandle、buildVariant。
+- depends: `@tauri-apps/plugin-updater`（动态 import）、`@tauri-apps/plugin-process`、useBatch/useModels 忙状态、platform/tauri。
+- notes: updater 插件无 init()，Rust 用 `Builder::new().build()`；权限 `process:allow-restart`；check() 返回 null 表示无更新，body 是版本说明；CPU/GPU 用 --config 注入各自 endpoint（latest-cpu.json / latest-gpu.json），签名公钥在 tauri.conf.json，私钥仅 GitHub Secret。详见 journal/2026-12-03-tauri-updater-release.md。
+
+## module: 构建、签名与发布工作流
+- entry: `.github/workflows/release.yml`、`scripts/desktop.mjs`、`scripts/generate-update-manifest.mjs`、`.github/workflows/build-trigger.yml.disabled`。
+- responsibility: 打 tag 触发四路（win/linux × cpu/gpu）构建并签名，单一 publish 任务汇总上传安装包 + 更新包 + 两份清单。
+- data: release-assets/（规范名 subpilot-<variant>-<platform>.<ext>[.sig]）、manifests/latest-cpu.json、latest-gpu.json。
+- depends: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) Secret、createUpdaterArtifacts（release.conf.json，仅 SUBPILOT_RELEASE_BUILD=1）。
+- notes: 旧 build-trigger.yml 改 .disabled 避免双触发；Windows NSIS 安装包 + nsis.zip 更新包，Linux .deb + AppImage；签名内容内联进清单，不是路径。CI 首次实跑需核对产物文件名与 RUST_TOOLCHAIN=1.94。
+
 ## module: 历史资料与分支边界
 - entry: `README.md`、`CONTEXT.md`、`src-tauri/src/ml_bridge.rs`、`.ai/memory/active.md`。
 - responsibility: README 提供项目说明；旧 CONTEXT 和 Python stdio 桥仅作历史参考。

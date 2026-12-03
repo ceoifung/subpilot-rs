@@ -9,6 +9,19 @@
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build"
   },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4MzdEMjQyQTlGOEVDMDcKUldRSDdQaXBRdEkzQ0l6emRIdkNOaUtSK2RaRjRqUzRscloyaWt4eUkvYnVPYnZsRGhZbVFuZDkK",
+      "endpoints": [
+        "https://github.com/ceoifung/subpilot-rs/releases/latest/download/latest-cpu.json"
+      ],
+      "dialog": false,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "app": {
     "windows": [
       {
@@ -39,7 +52,9 @@
   "bundle": {
     "active": true,
     "targets": [
-      "deb"
+      "deb",
+      "appimage",
+      "nsis"
     ],
     "resources": [
       "ffmpeg/bin/*",

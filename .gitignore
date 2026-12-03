@@ -11,3 +11,8 @@ models_bak/
 src-tauri/gen/
 tests/core/
 .workbuddy-ai/
+
+# 更新签名私钥（只存 GitHub Actions Secret，绝不入库）
+.tauri-keys/
+*.key.secret
+src-tauri/private.key
