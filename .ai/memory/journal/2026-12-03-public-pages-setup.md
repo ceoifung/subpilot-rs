@@ -10,4 +10,4 @@
 - data: GitHub 仓库 visibility 与 Pages build source 通过 `gh` 更新；站点 URL 为 `https://ceoifung.github.io/subpilot-rs/`。
 - validation: `gh repo view` 确认为 PUBLIC；Pages API 确认 `build_type=workflow`、`public=true`；`git diff --check` 通过；工作流 staging 目录复制后断言恰有一个文件。当前 HEAD 常见凭据格式扫描无命中（非完整安全审计）。
 - pitfalls: Pages artifact 输入需要目录，因此先创建独立 staging 目录再上传；`path: doc` 会把其他文档一并发布，不符合本任务范围。
-- follow-ups: 工作流改动尚未提交/推送；需要推送后由后续 Release workflow 部署。未替用户提交或推送代码。
+- follow-ups: `844c9d7` 与 `e9b2f73` 已推送到 `origin/main`。Pages job 在 `v*` tag 发布成功后部署；推送到 `main` 本身不会触发 Release/Pages 部署。

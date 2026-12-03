@@ -1,11 +1,11 @@
 # Active Context（当前工作焦点）
 
 ## 2026-12-03 启用公开 GitHub Pages
-- status: in-progress；用户要求提交全部当前修改并推送到 `origin/main`。
+- status: done；用户确认配置与推送完成。
 - request: 用 `gh` 更新仓库可见性并配置 Pages 工作流部署；上传内容严格限于 `doc/index.html`。
-- changes: Pages job 将生成的 `doc/index.html` 单独复制到 `pages-artifact/` 并断言其中只有一个文件；上传该暂存目录。GitHub 仓库可见性及 Pages workflow source 已通过 `gh` 更新。
-- validation: `gh repo view` 确认为 PUBLIC；Pages API 确认 `build_type=workflow`；发布工作流仅上传含单文件的 staging 目录；`git diff --check` 通过；HEAD 常见凭据格式扫描无命中。
-- next: 整理暂存区、提交页面与 Pages 工作流改动，再推送并确认远端提交。
+- changes: Pages job 将生成的 `doc/index.html` 单独复制到 `pages-artifact/` 并断言其中只有一个文件；GitHub 仓库可见性及 Pages workflow source 已通过 `gh` 更新；提交 `844c9d7`、`e9b2f73` 已推送。
+- validation: `gh repo view` 确认为 PUBLIC；Pages API 确认 `build_type=workflow`；artifact 目录断言只含一个文件；推送后 `git status` 与 `origin/main` 同步；HEAD 常见凭据格式扫描无命中（非完整安全审计）。
+- pending: 实际 Pages 部署在后续 `v*` tag 发布成功后触发。
 
 ## 2026-12-03 忽略产品页生成物
 - status: done；用户确认取消跟踪并忽略 `doc/index.html` 符合预期。
