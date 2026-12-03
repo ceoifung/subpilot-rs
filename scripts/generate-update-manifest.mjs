@@ -1,11 +1,11 @@
 /**
  * 生成 Tauri updater 清单（latest-cpu.json / latest-gpu.json）。
  *
- * 各构建任务把「更新包 + 签名」按规范名上传到同一资产目录：
- *   subpilot-<variant>-<platform>.<ext>       更新包（Windows=.nsis.zip，Linux=.AppImage.tar.gz）
- *   subpilot-<variant>-<platform>.<ext>.sig   对应签名
- * 其中 variant=cpu|gpu，platform=windows-x86_64|linux-x86_64|linux-aarch64。
- * 安装程序（.exe/.deb/.AppImage）保持原名上传，供手动下载，不进清单。
+ * Tauri v2（createUpdaterArtifacts: true）不再产出 .nsis.zip / .AppImage.tar.gz：
+ * 更新产物就是安装包本身，签名是同名 .sig。各构建任务把以下资产上传到同一目录：
+ *   SubPilot-<version>-windows-x86_64-<variant>-setup.exe(.sig)
+ *   SubPilot_<version>_amd64-<variant>.AppImage(.sig)
+ * 其中 variant=cpu|gpu。.deb 仅作手动下载，不进清单。
  *
  * 用法（汇总发布任务里）：
  *   node scripts/generate-update-manifest.mjs \
@@ -54,15 +54,21 @@ fs.mkdirSync(outDir, { recursive: true });
 /** Tauri updater 静态清单的 platform key（JS 端按 {os}-{arch} 查找）。 */
 const PLATFORM_KEYS = ['windows-x86_64', 'linux-x86_64', 'linux-aarch64'];
 
+/** 各平台进入清单的安装包资产名；linux-aarch64 暂无构建产物。 */
+function installerAsset(variant, platformKey) {
+  if (platformKey === 'windows-x86_64') return `SubPilot-${version}-windows-x86_64-${variant}-setup.exe`;
+  if (platformKey === 'linux-x86_64') return `SubPilot_${version}_amd64-${variant}.AppImage`;
+  return null;
+}
+
 const files = fs.readdirSync(assetsDir);
 const pubDate = new Date().toISOString();
 
 function buildManifest(variant) {
   const platforms = {};
   for (const platformKey of PLATFORM_KEYS) {
-    const prefix = `subpilot-${variant}-${platformKey}.`;
-    const base = files.find(f => f.startsWith(prefix) && !f.endsWith('.sig'));
-    if (!base) continue;
+    const base = installerAsset(variant, platformKey);
+    if (!base || !files.includes(base)) continue;
     const sigFile = `${base}.sig`;
     if (!files.includes(sigFile)) {
       console.warn(`[manifest] 跳过 ${base}: 缺少签名 ${sigFile}`);

@@ -137,23 +137,19 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           VERSION: ${{ env.VERSION }}
-          PLATFORM: ${{ matrix.platform }}
         run: |
           $out = "release-assets"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $nsis = "src-tauri/target/release/bundle/nsis"
           $setup = Get-ChildItem -Path $nsis -Filter "*setup.exe" | Select-Object -First 1
           if (-not $setup) { throw "NSIS installer not found in $nsis" }
-          # 更新包：Tauri 生成 <name>-setup.exe 对应的 .nsis.zip 与 .sig
-          $zip = Get-ChildItem -Path $nsis -Filter "*.nsis.zip" | Select-Object -First 1
-          if (-not $zip) { throw "updater .nsis.zip not found" }
-          $sig = Get-Item "$($zip.FullName).sig"
-          if (-not $sig.Exists) { throw "updater .sig not found" }
-          # 安装包（手动下载）：保留可读文件名
-          Copy-Item $setup.FullName "$out/SubPilot-$env:VERSION-windows-x86_64-$env:VARIANT-setup.exe"
-          # 更新包（updater）：规范名进清单
-          Copy-Item $zip.FullName "$out/subpilot-$env:VARIANT-$env:PLATFORM.nsis.zip"
-          Copy-Item $sig.FullName "$out/subpilot-$env:VARIANT-$env:PLATFORM.nsis.zip.sig"
+          # Tauri v2 的更新产物是安装包本身 + 同名 .sig，不再生成 .nsis.zip
+          $sig = Get-Item "$($setup.FullName).sig"
+          if (-not $sig.Exists) { throw "updater .sig not found for $($setup.Name)" }
+          # 同一份文件既供手动下载，也作为 updater 资产进清单
+          $asset = "SubPilot-$env:VERSION-windows-x86_64-$env:VARIANT-setup.exe"
+          Copy-Item $setup.FullName "$out/$asset"
+          Copy-Item $sig.FullName "$out/$asset.sig"
 
       - name: Collect artifacts (Linux)
         if: runner.os == 'Linux'
@@ -161,7 +157,6 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           VERSION: ${{ env.VERSION }}
-          PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           out="release-assets"
@@ -173,13 +168,11 @@ jobs:
           cp "$deb" "$out/SubPilot_${VERSION}_amd64-${VARIANT}.deb"
           appimage=$(find "$appimage_dir" -name '*.AppImage' | head -n1)
           [ -n "$appimage" ] || { echo "AppImage not found"; exit 1; }
-          cp "$appimage" "$out/SubPilot_${VERSION}_amd64-${VARIANT}.AppImage"
-          # Linux updater 产物：AppImage.tar.gz + .sig（Tauri createUpdaterArtifacts 生成）
-          targz=$(find "$appimage_dir" -name '*.AppImage.tar.gz' | head -n1)
-          [ -n "$targz" ] || { echo "updater AppImage.tar.gz not found"; exit 1; }
-          [ -f "$targz.sig" ] || { echo "updater .sig not found"; exit 1; }
-          cp "$targz" "$out/subpilot-${VARIANT}-${PLATFORM}.AppImage.tar.gz"
-          cp "$targz.sig" "$out/subpilot-${VARIANT}-${PLATFORM}.AppImage.tar.gz.sig"
+          # Tauri v2 的更新产物是 AppImage 本身 + 同名 .sig，不再生成 .AppImage.tar.gz
+          [ -f "$appimage.sig" ] || { echo "updater AppImage .sig not found"; exit 1; }
+          asset="SubPilot_${VERSION}_amd64-${VARIANT}.AppImage"
+          cp "$appimage" "$out/$asset"
+          cp "$appimage.sig" "$out/$asset.sig"
 
       - uses: actions/upload-artifact@v4
         with:

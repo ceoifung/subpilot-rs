@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const workflow = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
 const manifestScript = fs.readFileSync(new URL('../scripts/generate-update-manifest.mjs', import.meta.url), 'utf8');
@@ -30,11 +34,15 @@ test('发布任务生成并上传两份清单', () => {
   assert.ok(workflow.includes('manifests/latest-gpu.json'));
 });
 
-test('Windows NSIS 安装包 + 更新包，Linux .deb + AppImage', () => {
-  assert.ok(workflow.includes('setup.exe'), '缺少 NSIS 安装包');
-  assert.ok(workflow.includes('.nsis.zip'), '缺少 Windows 更新包');
+test('更新资产为安装包 + 同名签名（Tauri v2），不再依赖 v1 归档', () => {
+  assert.ok(workflow.includes('SubPilot-$env:VERSION-windows-x86_64-$env:VARIANT-setup.exe'));
+  assert.ok(workflow.includes('Copy-Item $sig.FullName "$out/$asset.sig"'), 'Windows 安装包签名未收集');
   assert.ok(workflow.includes('.deb'), '缺少 .deb');
-  assert.ok(workflow.includes('.AppImage.tar.gz'), '缺少 Linux 更新包');
+  assert.ok(workflow.includes('SubPilot_${VERSION}_amd64-${VARIANT}.AppImage'));
+  assert.ok(workflow.includes('cp "$appimage.sig" "$out/$asset.sig"'), 'Linux 安装包签名未收集');
+  const commands = workflow.split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n');
+  assert.ok(!commands.includes('.nsis.zip'), '不应再查找 Tauri v1 风格的 .nsis.zip');
+  assert.ok(!commands.includes('.AppImage.tar.gz'), '不应再查找 Tauri v1 风格的 .AppImage.tar.gz');
 });
 
 test('CPU/GPU 各 embedding 自己的 endpoint', () => {
@@ -56,4 +64,46 @@ test('清单生成器内联签名内容而非路径', () => {
   assert.ok(/readFileSync\(path\.join\(assetsDir, sigFile\), 'utf8'\)/.test(manifestScript), '签名应读取内容');
   assert.ok(!/signature:\s*sigFile/.test(manifestScript), 'signature 不应是文件名');
   assert.ok(manifestScript.includes("['cpu', 'gpu']"), '应为 CPU/GPU 各生成清单');
+});
+
+test('清单从安装包 + .sig 生成，CPU/GPU 互不串版', () => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'subpilot-manifest-'));
+  const assets = path.join(dir, 'assets');
+  const out = path.join(dir, 'manifests');
+  fs.mkdirSync(assets);
+  const names = [];
+  for (const variant of ['cpu', 'gpu']) {
+    names.push(
+      `SubPilot-0.2.2-windows-x86_64-${variant}-setup.exe`,
+      `SubPilot-0.2.2-windows-x86_64-${variant}-setup.exe.sig`,
+      `SubPilot_0.2.2_amd64-${variant}.AppImage`,
+      `SubPilot_0.2.2_amd64-${variant}.AppImage.sig`,
+    );
+  }
+  names.push('SubPilot_0.2.2_amd64-cpu.deb');
+  for (const name of names) {
+    fs.writeFileSync(path.join(assets, name), name.endsWith('.sig') ? `SIG-${name}` : 'binary');
+  }
+
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../scripts/generate-update-manifest.mjs', import.meta.url)),
+    '--version', '0.2.2',
+    '--tag', 'v0.2.2',
+    '--repo', 'ceoifung/subpilot-rs',
+    '--assets-dir', assets,
+    '--out-dir', out,
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+
+  for (const variant of ['cpu', 'gpu']) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(out, `latest-${variant}.json`), 'utf8'));
+    assert.equal(manifest.version, '0.2.2');
+    assert.deepEqual(Object.keys(manifest.platforms).sort(), ['linux-x86_64', 'windows-x86_64']);
+    const win = manifest.platforms['windows-x86_64'];
+    const linux = manifest.platforms['linux-x86_64'];
+    assert.equal(win.signature, `SIG-SubPilot-0.2.2-windows-x86_64-${variant}-setup.exe.sig`);
+    assert.equal(linux.signature, `SIG-SubPilot_0.2.2_amd64-${variant}.AppImage.sig`);
+    assert.ok(win.url.endsWith(`SubPilot-0.2.2-windows-x86_64-${variant}-setup.exe`));
+    assert.ok(linux.url.endsWith(`SubPilot_0.2.2_amd64-${variant}.AppImage`));
+  }
 });
