@@ -1,8 +1,8 @@
 name: 发布 SubPilot（四路构建 + 汇总发布）
 
 # 打 v* tag 触发。四路构建并行产出安装包 + 签名更新包，全部成功后由单一 publish
-# 任务创建 Release 并上传两份清单（latest-cpu.json / latest-gpu.json），
-# 避免矩阵任务并行创建 Release 或覆盖彼此的清单。
+# 任务创建 Release 并上传两份清单（latest-cpu.json / latest-gpu.json），随后由
+# pages 任务按 tag 生成 doc/index.html 并发布 GitHub Pages 产品介绍页。
 on:
   push:
     tags: ['v*']
@@ -257,3 +257,51 @@ jobs:
             release-assets/*
             manifests/latest-cpu.json
             manifests/latest-gpu.json
+
+  # ============================================================
+  # 产品介绍页：Release 成功后按同一次 tag 生成 doc/index.html
+  # 并部署到 GitHub Pages；下载链接直接指向本次 Release 资产。
+  # ============================================================
+  pages:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Determine tag and version
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          echo "date=$(date -u +%F)" >> $GITHUB_OUTPUT
+
+      - name: Generate landing page
+        run: |
+          node scripts/generate-landing-page.mjs \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --repo "${{ env.RELEASE_REPO }}" \
+            --date "${{ steps.meta.outputs.date }}" \
+            --out doc/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: doc
+
+      - uses: actions/deploy-pages@v4
+        id: deployment

@@ -98,7 +98,7 @@
 - entry: `package.json`、`scripts/desktop.mjs`、`src-tauri/Cargo.toml`、`src-tauri/.cargo/config.toml`、`src-tauri/tauri.conf.json`。
 - responsibility: Vite/Tauri 构建、CUDA feature、桌面权限/资源/打包与发布触发。
 - data: `vite.config.js`、`src-tauri/build.rs`、`src-tauri/capabilities/default.json`、`run-dev.sh`、`build-wsl.sh`。
-- depends: Rust/CMake/native ML、Node、平台工具链；`.github/workflows/build-trigger.yml` 触发公开仓库构建。
+- depends: Rust/CMake/native ML、Node、平台工具链；`.github/workflows/release.yml` 打 tag 自包含构建发布，旧 build-trigger.yml 已改名 .disabled。
 - notes: Vite/Tauri dev端口统一17430（避开WSL镜像网络的Windows保留范围）；严格链接无 --allow-multiple-definition，cuda-whisper/cuda-llama供二分诊断；Windows dev/release均GUI子系统，无边框与原生深色首帧由tauri.conf配置。
 
 ## module: 应用内更新（Tauri updater）
@@ -115,11 +115,18 @@
 - depends: TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) Secret、createUpdaterArtifacts（release.conf.json，仅 SUBPILOT_RELEASE_BUILD=1）。
 - notes: 旧 build-trigger.yml 改 .disabled 避免双触发；Windows NSIS 安装包 + nsis.zip 更新包，Linux .deb + AppImage；签名内容内联进清单，不是路径。CI 首次实跑需核对产物文件名与 RUST_TOOLCHAIN=1.94。
 
+## module: 产品介绍静态站（doc/ + GitHub Pages）
+- entry: `doc/index.template.html`、`doc/index.html`、`scripts/generate-landing-page.mjs`、`.github/workflows/release.yml` 的 `pages` job。
+- responsibility: tag 发布成功后按版本生成单页产品介绍（中英切换、特性、下载矩阵、非商用声明），上传并部署 GitHub Pages。
+- data: 版本号 / 日期 / tag / repo 与 6 个 Release 资产 URL；`doc/index.html` 是生成物，模板保留占位符。
+- depends: actions/configure-pages@v5、upload-pages-artifact@v3、deploy-pages@v4；仓库需启用 Pages（当前 private 计划不支持，公开后开启）。
+- notes: 占位符未替换完会直接报错；`npm run generate:landing-page` 可本地重生成；下载链接指向本次 tag 资产，不依赖 `/releases/latest` 缓存。
+
 ## module: 历史资料与分支边界
-- entry: `README.md`、`CONTEXT.md`、`src-tauri/src/ml_bridge.rs`、`.ai/memory/active.md`。
-- responsibility: README 提供项目说明；旧 CONTEXT 和 Python stdio 桥仅作历史参考。
+- entry: `README.md`、`README.en.md`、`src-tauri/src/ml_bridge.rs`、`.ai/memory/active.md`。
+- responsibility: 双语 README 提供项目说明；Python stdio 桥仅作历史参考。
 - data: 历史设计、旧任务列表、android 分支及 stash 的位置。
-- notes: main 未声明 `mod ml_bridge`；CONTEXT 中“界面未编译/批量未实现”等结论已过时；Android 工程不在 main 跟踪清单中。
+- notes: main 未声明 `mod ml_bridge`；旧 `CONTEXT.md` / `CODEX-HANDOFF.md` 已删除，历史结论以 `.ai/memory/journal/` 为准；Android 工程不在 main 跟踪清单中。
 
 ## module: 播放器无界面回归
 - entry: `tests/*.test.mjs`、`src-tauri/tests/media_pipeline.rs`、subtitle.rs/inference.rs/main.rs单元、`tests/browser/`、`src-tauri/examples/inference_device_check.rs`、`src-tauri/examples/playback_regression.rs`。

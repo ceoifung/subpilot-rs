@@ -1,5 +1,13 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-03 产品介绍静态站（doc/ + GitHub Pages）
+- status: done（源码、生成脚本、workflow 与测试完成；Pages 启用被当前 private 计划拦截）。
+- request: 打 tag 发布时同时生成 `doc/` 下的产品介绍静态页，形态参考 android-ad-cleaner 的 GitHub Pages 单页。
+- changes: 新增 `doc/index.template.html`（单页：Hero / 特性 / 三步 / 下载矩阵 / 非商用声明，内置中英切换）；新增 `scripts/generate-landing-page.mjs` 按 tag 注入版本、日期、repo 与 6 个 Release 资产链接，生成 `doc/index.html`；`release.yml` 在 publish 后增加 `pages` job（configure-pages / upload-pages-artifact / deploy-pages）；package.json 加 `generate:landing-page`。
+- validation: Node 104/104（新增 landing-page 4 项）；生成物无残留占位符；release.yml 人工核对缩进与 job 依赖。
+- pages-blocker: `gh api POST repos/ceoifung/subpilot-rs/pages -f build_type=workflow` 返回 422：当前 plan 不支持 private 仓库 Pages。开源后需在 Settings → Pages 选 GitHub Actions，后续 tag 自动部署；URL 预计 `https://ceoifung.github.io/subpilot-rs/`。
+- files: `doc/`、`scripts/generate-landing-page.mjs`、`tests/landing-page.test.mjs`、`.github/workflows/release.yml`、`package.json`、`.ai/index/code-map.md`。
+
 ## 2026-12-03 README 重写
 - status: done。旧 README 停留在“原生 JS 无框架 + subpilot-pub dispatch 发布”，已按现状重写：Vue 3 + TS + i18n 技术栈、8 套皮肤/中英界面/更多菜单功能表、subpilot-rs 自包含 release.yml 四路构建+汇总发布、CPU/GPU 分源签名更新、下载安装表与首次手动升级提示、开发命令与 WSL 备忘。
 - files: README.md。
