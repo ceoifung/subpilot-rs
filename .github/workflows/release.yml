@@ -265,6 +265,8 @@ jobs:
   pages:
     needs: publish
     runs-on: ubuntu-latest
+    # 私有仓库 / 未启用 Pages 时不让整个发布变红；启用后仍正常部署
+    continue-on-error: true
     permissions:
       contents: read
       pages: write

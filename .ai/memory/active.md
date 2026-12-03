@@ -6,6 +6,7 @@
 - changes: 新增 `doc/index.template.html`（单页：Hero / 特性 / 三步 / 下载矩阵 / 非商用声明，内置中英切换）；新增 `scripts/generate-landing-page.mjs` 按 tag 注入版本、日期、repo 与 6 个 Release 资产链接，生成 `doc/index.html`；`release.yml` 在 publish 后增加 `pages` job（configure-pages / upload-pages-artifact / deploy-pages）；package.json 加 `generate:landing-page`。
 - validation: Node 104/104（新增 landing-page 4 项）；生成物无残留占位符；release.yml 人工核对缩进与 job 依赖。
 - pages-blocker: `gh api POST repos/ceoifung/subpilot-rs/pages -f build_type=workflow` 返回 422：当前 plan 不支持 private 仓库 Pages。开源后需在 Settings → Pages 选 GitHub Actions，后续 tag 自动部署；URL 预计 `https://ceoifung.github.io/subpilot-rs/`。
+- guard: `pages` job 设 `continue-on-error: true`，未启用 Pages 时 tag 发布仍保持成功，不会出现 Release 已成功但 workflow 变红。
 - files: `doc/`、`scripts/generate-landing-page.mjs`、`tests/landing-page.test.mjs`、`.github/workflows/release.yml`、`package.json`、`.ai/index/code-map.md`。
 
 ## 2026-12-03 README 重写

@@ -34,5 +34,6 @@
 
 - 尝试用 `gh api POST repos/ceoifung/subpilot-rs/pages -f build_type=workflow` 启用 Pages，返回 422：`Your current plan does not support GitHub Pages for this repository.`
 - 原因是仓库当前为 private 且账户套餐不支持私有仓库 Pages。公开仓库后需在 Settings → Pages 把 Build and deployment 设为 GitHub Actions；之后每次 tag 会自动部署。
+- 为避免 Pages 未启用时把 tag workflow 标成失败，`pages` job 加了 `continue-on-error: true`；Release 已成功的情况下 workflow 仍显示成功，Pages 部署失败仅作为该 job 的提示。
 - 预计公开后站点地址：`https://ceoifung.github.io/subpilot-rs/`。
 - 如果未来 Release 资产命名改变，必须同步更新 `scripts/generate-landing-page.mjs` 的 assetUrl 映射，否则下载按钮会 404。
