@@ -118,4 +118,6 @@ test('构建前准备 ffmpeg 与 Windows GPU CUDA 运行库资源', () => {
   assert.ok(workflow.includes('cublas64_*.dll'), '缺少 cublas 运行库');
   assert.ok(workflow.includes('cublasLt64_*.dll'), '缺少 cublasLt 运行库');
   assert.ok(workflow.includes('src-tauri/cuda/'), '缺少 CUDA 资源目录');
+  const linuxDeps = workflow.match(/name: Install linux system deps[\s\S]*?\n      - name:/)?.[0] || '';
+  assert.ok(/\bffmpeg\b/.test(linuxDeps), 'Linux 系统依赖未安装 ffmpeg，command -v 会取到空值');
 });

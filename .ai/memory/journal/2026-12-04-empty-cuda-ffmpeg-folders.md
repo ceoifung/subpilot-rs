@@ -9,3 +9,4 @@
 - executed: 已在 release.yml 的 `npm ci` 之后、`Build and sign update artifacts` 之前加「准备 ffmpeg / CUDA 运行库资源」步骤：Linux 拷 `command -v ffmpeg`；Windows 下载 BtbN zip 解出 ffmpeg.exe；Windows GPU 用 `dirname "$(command -v nvcc || command -v nvcc.exe)"` 定位 CUDA bin 并拷 cudart64/cublas64/cublasLt64 DLL。Jimver action 已把 CUDA_PATH/bin 加入 PATH，空 sub-packages 在 Windows network 模式会安装完整 toolkit。
 - validation: `npm test` 108/108（新增回归测试断言资源准备在构建之前、包含 ffmpeg 与三类 DLL 拷贝）；抽出该 run 块做 `bash -n` 通过。未提交、未打 tag。
 - files: `.github/workflows/release.yml`、`tests/release-workflow.test.mjs`。
+- v0.2.4 follow-up: 运行 47250055024 的 `build-ubuntu-22.04-cpu` 在资源准备步骤失败，日志 `cp: cannot stat '': No such file or directory`，即 `command -v ffmpeg` 在 ubuntu-22.04 runner 上取空（当前 apt 依赖列表没装 ffmpeg；pub 的 Linux 依赖列表里有 ffmpeg）。Windows CPU 已成功，说明 Windows 下载分支可用。已在 `Install linux system deps` 的 apt 列表补 `ffmpeg`，并在回归测试里断言该依赖存在；npm test 108/108。改动未提交/未打 tag。

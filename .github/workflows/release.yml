@@ -74,7 +74,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
             libayatana-appindicator3-dev libxdo-dev \
-            clang libclang-dev cmake patchelf
+            clang libclang-dev cmake patchelf ffmpeg
 
       - name: Install Windows libclang
         if: runner.os == 'Windows'
