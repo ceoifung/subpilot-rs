@@ -1,5 +1,17 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-04 换模型能力诊断
+- status: diagnosed；未改代码。UI 按钮 disabled，但可手动替换固定文件名 + 重启应用来换模型；不能换任意架构模型，详见 `journal/2026-12-04-model-swap-constraints.md`。
+
+## 2026-12-04 GPU 包资源目录为空
+- status: fixed in working tree；release.yml 已补构建前 ffmpeg/CUDA runtime 资源准备步骤，测试 108/108；未提交/未打 tag。详见 `journal/2026-12-04-empty-cuda-ffmpeg-folders.md`。
+
+## 2026-12-04 Pages 部署失败诊断
+- status: done；`v*` tag 已放行，attempt 2 四路 build + publish + pages 全部 success，站点已上线（v0.2.3）。
+- finding: v0.2.3 运行 47081233395 的 `pages` job 被 `github-pages` 环境的 deployment branch policy 拒绝（只允许 `main` branch，触发 ref 是 tag `v0.2.3`），job 在 2 秒内失败且 steps 为空。
+- impact: Release v0.2.3 成功（12 资产），但站点 `https://ceoifung.github.io/subpilot-rs/` 仍 404；`continue-on-error: true` 让 workflow 整体显示 success。
+- validation: `curl` 抓取 `https://ceoifung.github.io/subpilot-rs/` 得到 `data-tag="v0.2.3"` 与 0.2.3 版本字样；注意 `--job` 重跑连带依赖，已重跑四路 build+publish，细节见 `journal/2026-12-04-pages-environment-tag-rule.md`。
+
 ## 2026-12-03 发布 v0.2.2
 - status: in-progress；版本提交与 tag 已推送，GitHub Actions 发布工作流已排队（run 47072906971）。
 - request: 同步应用版本元数据，提交并推送版本变更与 `v0.2.2` tag，触发 Release/Pages workflow。

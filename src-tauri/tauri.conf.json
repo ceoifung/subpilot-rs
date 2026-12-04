@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nickarora/tauri-v2-docs/main/docs/.vitepress/schema/config.schema.json",
   "productName": "SubPilot",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "identifier": "com.subpilot.app",
   "build": {
     "frontendDist": "../dist",

@@ -107,3 +107,15 @@ test('清单从安装包 + .sig 生成，CPU/GPU 互不串版', () => {
     assert.ok(linux.url.endsWith(`SubPilot_0.2.2_amd64-${variant}.AppImage`));
   }
 });
+
+test('构建前准备 ffmpeg 与 Windows GPU CUDA 运行库资源', () => {
+  const prep = workflow.indexOf('准备 ffmpeg / CUDA 运行库资源');
+  const build = workflow.indexOf('Build and sign update artifacts');
+  assert.ok(prep > 0 && prep < build, '资源准备必须在构建之前');
+  assert.ok(workflow.includes('src-tauri/ffmpeg/bin/ffmpeg'), '缺少 Linux ffmpeg 拷贝');
+  assert.ok(workflow.includes('ffmpeg-master-latest-win64-gpl.zip'), '缺少 Windows ffmpeg 下载');
+  assert.ok(workflow.includes('cudart64_*.dll'), '缺少 cudart 运行库');
+  assert.ok(workflow.includes('cublas64_*.dll'), '缺少 cublas 运行库');
+  assert.ok(workflow.includes('cublasLt64_*.dll'), '缺少 cublasLt 运行库');
+  assert.ok(workflow.includes('src-tauri/cuda/'), '缺少 CUDA 资源目录');
+});

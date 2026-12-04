@@ -107,6 +107,28 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
+      # tauri.conf.json 的 bundle.resources 只指向 ffmpeg/bin/* 与 cuda/*，
+      # 仓库里这两个目录只有 .gitkeep。沿用 subpilot-pub 的做法在构建前填入二进制。
+      - name: 准备 ffmpeg / CUDA 运行库资源
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/ffmpeg/bin src-tauri/cuda
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp "$(command -v ffmpeg)" src-tauri/ffmpeg/bin/ffmpeg
+          else
+            curl -sfL -o /tmp/ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
+            unzip -o -j /tmp/ffmpeg.zip "*/bin/ffmpeg.exe" -d src-tauri/ffmpeg/bin/
+          fi
+          # Windows GPU: cudart/cublas 随包分发，用户无需安装 CUDA Toolkit。
+          # nvcc 在 CUDA_PATH/bin 中，Jimver action 已把该目录加入 PATH。
+          if [ "${{ matrix.variant }}" = "gpu" ] && [ "$RUNNER_OS" = "Windows" ]; then
+            nvcc_bin="$(dirname "$(command -v nvcc || command -v nvcc.exe)")"
+            cp "$nvcc_bin"/cudart64_*.dll "$nvcc_bin"/cublas64_*.dll "$nvcc_bin"/cublasLt64_*.dll src-tauri/cuda/
+            ls -la src-tauri/cuda/
+          fi
+          ls -la src-tauri/ffmpeg/bin/
+
       - name: Set version
         shell: bash
         run: |
