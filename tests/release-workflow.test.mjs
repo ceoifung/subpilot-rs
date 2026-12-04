@@ -121,3 +121,22 @@ test('构建前准备 ffmpeg 与 Windows GPU CUDA 运行库资源', () => {
   const linuxDeps = workflow.match(/name: Install linux system deps[\s\S]*?\n      - name:/)?.[0] || '';
   assert.ok(/\bffmpeg\b/.test(linuxDeps), 'Linux 系统依赖未安装 ffmpeg，command -v 会取到空值');
 });
+
+test('Pages 产物名按 attempt 唯一，且部署步骤带重试', () => {
+  // 重跑同一 run 的 pages job 会残留旧的 github-pages 产物，
+  // 导致 deploy-pages 报 "Multiple artifacts named github-pages"。
+  assert.ok(
+    workflow.includes('name: github-pages-${{ github.run_attempt }}'),
+    '上传产物名必须带 run_attempt，避免重跑时同名产物冲突'
+  );
+  const deployCount = (workflow.match(/uses: actions\/deploy-pages@v4/g) || []).length;
+  assert.equal(deployCount, 2, 'deploy-pages 应有首次 + 重试两步');
+  assert.ok(
+    workflow.includes("if: steps.deployment.outcome == 'failure'"),
+    '缺少部署失败后的重试条件'
+  );
+  assert.ok(
+    (workflow.match(/artifact_name: github-pages-\$\{\{ github\.run_attempt \}\}/g) || []).length === 2,
+    '两个 deploy 步骤都要用同一个唯一产物名'
+  );
+});

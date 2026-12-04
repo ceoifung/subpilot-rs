@@ -288,7 +288,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -323,9 +323,24 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      # 同一 run 重跑 pages job 时，历史 attempt 的 github-pages 产物会残留，
+      # deploy-pages 会报 "Multiple artifacts named github-pages"。
+      # 用带 attempt 号的唯一名，保证每次只有一份可部署产物。
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages-artifact
+          name: github-pages-${{ github.run_attempt }}
 
-      - uses: actions/deploy-pages@v4
-        id: deployment
+      # 产物刚上传时元数据接口偶有延迟（曾出现 "No artifacts named github-pages"），
+      # 首次部署失败后自动再试一次。
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
