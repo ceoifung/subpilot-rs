@@ -29,6 +29,17 @@ test('键盘焦点提示由窗口层统一挂载，鼠标点击取消', () => {
   assert.ok(chromeSource.includes("root.dataset.keyboardFocus = 'false'"));
 });
 
+test('弹窗按整个窗口居中，顶栏叠在遮罩之上', () => {
+  const topbar = styleSource.match(/\.topbar\s*\{([^}]+)\}/s)?.[1] ?? '';
+  const overlay = styleSource.match(/\.batch-overlay\s*\{([^}]+)\}/s)?.[1] ?? '';
+  assert.match(topbar, /z-index:\s*120/);
+  assert.match(overlay, /inset:\s*0;/);
+  assert.match(overlay, /align-items:\s*center/);
+  assert.match(overlay, /justify-content:\s*center/);
+  assert.match(overlay, /z-index:\s*100/);
+  assert.doesNotMatch(overlay, /titlebar-height/);
+});
+
 test('透明遮罩不影响对话框卡片本身的可读底色', () => {
   const overlay = styleSource.match(/\.batch-overlay\s*\{([^}]+)\}/s)?.[1] ?? '';
   const panel = styleSource.match(/\.batch-panel\s*\{([^}]+)\}/s)?.[1] ?? '';

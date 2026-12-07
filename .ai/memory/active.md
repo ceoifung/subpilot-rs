@@ -1,5 +1,16 @@
 # Active Context（当前工作焦点）
 
+## 2026-12-07 弹窗后无法拖拽窗口
+- status: awaiting-confirmation
+- current: 遮罩恢复铺满整个窗口，弹窗按全窗口居中；顶栏 `z-index: 120` 叠在遮罩上，拖拽不靠缩小遮罩。用户反馈下沿留白会导致弹窗不再全局居中。
+- context: `src/style.css`、`tests/window-chrome.test.mjs`
+- next: 打开任意弹窗，确认卡片在整个窗口正中，并且顶栏空白处仍能拖动窗口。
+
+## 2026-12-04 v0.2.5 Pages 重复产物失败
+- status: fixed；运行 47251890576 四路 build + publish 成功，Release v0.2.5（12 资产）已发布；pages job 因产物名冲突失败两次，删掉两份 `github-pages` 产物后重跑 pages job（attempt 3）成功，站点已是 `v0.2.5`。
+- root-cause: 同一 run 内重跑 pages job 会残留上一 attempt 的 `github-pages` 产物，deploy-pages 要求恰好一份 → `Multiple artifacts named "github-pages" ... count is 2`；首次失败则是产物元数据索引延迟（`No artifacts named github-pages`）。
+- fix: 提交 `cb3e858`，产物名改 `github-pages-<run_attempt>` + 部署失败自动重试一次；npm test 109/109。未打新 tag，未触发新发布。
+
 ## 2026-12-04 换模型能力诊断
 - status: diagnosed；未改代码。UI 按钮 disabled，但可手动替换固定文件名 + 重启应用来换模型；不能换任意架构模型，详见 `journal/2026-12-04-model-swap-constraints.md`。
 

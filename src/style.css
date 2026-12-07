@@ -48,7 +48,7 @@
 body { background: var(--bg); overflow: hidden; user-select: none; }
 #app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 0; }
 /* 根组件同样是纵向 flex 容器：顶栏 / 播放区 / 状态栏依次排列。 */
-.app-root { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.app-root { display: flex; flex-direction: column; flex: 1; min-height: 0; --titlebar-height: 46px; }
 
 button, input, select { font: inherit; }
 button, select, input[type=range], input[type=checkbox] { cursor: pointer; }
@@ -112,13 +112,15 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 46px;
+  height: var(--titlebar-height);
   padding: 0 0 0 14px;
   flex-shrink: 0;
   background: var(--bg-chrome);
   backdrop-filter: blur(18px) saturate(1.2);
+  position: relative;
   border-bottom: 1px solid var(--border-subtle);
-  z-index: 40;
+  /* 高于全屏遮罩，弹窗按整个窗口居中时顶栏仍能收到拖拽和窗口按钮。 */
+  z-index: 120;
 }
 .logo {
   display: flex;
